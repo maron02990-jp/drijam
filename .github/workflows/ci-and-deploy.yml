@@ -1,0 +1,109 @@
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          name: site
+          path: dist/
+          if-no-files-found: error
+
+  deploy:
+    needs: check
+    if: >-
+      always() &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      ((github.event.action == 'closed' && needs.check.result == 'skipped') || needs.check.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: pages-deployment
+      queue: max
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check that the event is still current
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_SHA: ${{ github.sha }}
+          PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          current=false
+          if [ "$EVENT_NAME" = "push" ]; then
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            [ "$latest" != "$EVENT_SHA" ] || current=true
+          else
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
+            state=$(jq -r .state <<< "$pr")
+            head=$(jq -r .head.sha <<< "$pr")
+            if [ "$EVENT_ACTION" = "closed" ]; then
+              [ "$state" != "closed" ] || current=true
+            elif [ "$state" = "open" ] && [ "$head" = "$PR_HEAD_SHA" ]; then
+              current=true
+            fi
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.current.outputs.current == 'true' && github.event.action != 'closed'
+        with:
+          name: site
+          path: dist/
+      - name: Require Pages deployment token
+        if: steps.current.outputs.current == 'true'
+        env:
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$PAGES_DEPLOY_TOKEN" ]; then
+            echo "::error::Set the PAGES_DEPLOY_TOKEN repository secret before deploying."
+            exit 1
+          fi
+      - name: Deploy production
+        if: steps.current.outputs.current == 'true' && github.event_name == 'push'
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4
+        with:
+          token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          branch: gh-pages
+          folder: dist
+          clean-exclude: pr-preview
+          force: false
+      - name: Deploy or remove PR preview
+        if: steps.current.outputs.current == 'true' && github.event_name == 'pull_request'
+        uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1
+        with:
+          token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          source-dir: dist
+          preview-branch: gh-pages
+          umbrella-dir: pr-preview
+          qr-code: false
