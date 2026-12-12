@@ -1,0 +1,136 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #172433;
+  background: #f1f5f4;
+  font-synthesis: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 3px solid #b75a00;
+  outline-offset: 3px;
+}
+
+.session {
+  width: min(100% - 32px, 480px);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 32px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+header p {
+  margin: 4px 0 0;
+}
+
+h1 {
+  margin: 4px 0;
+  font-size: 2.5rem;
+}
+
+.eyebrow, .label {
+  color: #436458;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.card {
+  padding: 20px;
+  border: 1px solid #d5e2db;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.card p {
+  margin: 0;
+}
+
+.key {
+  margin: 4px 0 16px !important;
+  font-size: 1.8rem;
+  font-weight: 700;
+}
+
+.chords {
+  margin-top: 8px !important;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.tempo {
+  text-align: center;
+}
+
+.tempo-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin: 12px 0;
+}
+
+.tempo-controls output {
+  min-width: 3ch;
+  font-size: 3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-button {
+  width: 56px;
+  height: 56px;
+  border: 1px solid #a9c5b7;
+  border-radius: 12px;
+  color: #174b37;
+  background: #edf6f0;
+  font-size: 1.8rem;
+}
+
+.tempo-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.range {
+  color: #52635c;
+  font-size: 0.85rem;
+}
+
+.play-controls {
+  margin-top: auto;
+  text-align: center;
+}
+
+.status {
+  font-weight: 700;
+}
+
+.play-button {
+  width: 100%;
+  min-height: 64px;
+  border: 0;
+  border-radius: 14px;
+  color: #fff;
+  background: #176444;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.play-button.playing {
+  background: #354b5b;
+}
