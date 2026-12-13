@@ -21,7 +21,8 @@ Vite の `base` は `./` です。ビルド成果物は相対パスでアセッ�
 - `position`: `Studio` 内の現在の小節・拍です。再生中にBPMに応じて進み、4小節の末尾から先頭に戻ります。停止時は先頭に戻ります。
 - `key`: `Studio` の選択状態です。`getProgression` が固定されたコード進行パターンを選択Keyへ移調し、度数を計算します。
 - 入力確認・録音セッション: `recording.ts` は選択した入力に2チャンネルを優先要求し、確認時はChannelSplitterNodeとAnalyserNodeでL/Rレベルを計測します。録音時はステレオ入力をそのまま、または選択したL/Rを分離してMediaRecorderに渡します。ブラウザーがモノラルと報告した場合、R録音を拒否します。設定を閉じるか変更すると確認用ストリームを停止します。録音Blobと波形サンプルはReact state/refsで一時保持され、ページ終了後は保存されません。
-- `takes`: `Studio` 内のTake名、Blob URL、波形サンプル、時間です。Blob URLは画面破棄時に解放し、Take全体をHTMLAudioElement経由で再生します。再生位置と個別ミキサーを保持します。
+- 入力モニター: 録音入力のAnalyserNodeから別のGainNodeを通して出力し、初期値は無音です。利用者が明示的にONにするとYourPlayのミキサーゲインを反映します。録音と入力ストリームを共有し、録音データには出力ゲインを適用しません。
+- `takes`: `Studio` 内のTake名、Blob URL、波形サンプル、時間、録音区間に切り取ったBGM発音イベントです。Blob URLは画面破棄時に解放し、Take全体をHTMLAudioElement経由で再生します。再生位置を基準にBGMイベントを先行スケジュールし、再生位置と個別ミキサーを保持します。
 - `mix`: BGM、メトロノーム、YourPlay、各Takeの音量、Solo、Mute状態です。`audio.ts` はGainNodeとAnalyserNodeをトラックごとに生成し、ソロ／ミュートを実効ゲインへ反映します。メーターはトラック出力または録音入力の実測値です。
 
 状態はメモリ上だけに保持され、リロード後の復元、永続化、共有は行いません。音声ファイルはブラウザー内でのみ処理します。
@@ -38,6 +39,7 @@ Vite の `base` は `./` です。ビルド成果物は相対パスでアセッ�
 - `isTrackAudible(trackId, tracks)`: Solo/Mute状態からチャンネル可聴状態を計算
 - `beatDurationSeconds(bpm)`、`positionAtBeat(beatIndex)`、`rebaseTransportTimes(...)`: 拍間隔、4小節内の位置、BPM変更後の音声／表示の次拍時刻を計算
 - `chordFrequencies(chord)`: 対応する7thコード名を4音の周波数へ変換
+- `clipAccompaniment(events, start, end)`: 発音イベントを録音範囲に切り取り、Take先頭からの相対時間に変換
 - `trackGain(trackId, tracks)`、`playbackPathGain(trackId, parentId, tracks)`: チャンネルおよびYourPlay/Take経路のミキサーゲインを計算
 - `volumeToDb(volume)`、`amplitudeToDb(amplitude)`: フェーダー値と音声振幅をdB値に変換
 - `takeName(number)`、`renameTake(takes, id, name)`: Take名の採番と空名を許可しないリネーム

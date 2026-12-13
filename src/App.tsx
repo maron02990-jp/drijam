@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, getProgression, INITIAL_BPM, isTrackAudible, KEYS,
-  MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseTransportTimes, renameTake, takeName, togglePlaying, volumeToDb, type Position, type TakeName, type TrackMix,
+  amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, clipAccompaniment, getProgression, INITIAL_BPM, isTrackAudible, KEYS,
+  MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseTransportTimes, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type AccompanimentEvent, type Position, type TakeName, type TrackMix,
 } from './session';
 import { createInputMonitor, createRecordingSession, readRms, sampleWaveform, type InputChannel, type InputMonitor, type RecordingSession } from './recording';
 import { WebAudioEngine } from './audio';
@@ -17,6 +17,7 @@ type Take = TakeName & {
   url: string;
   waveform: number[];
   duration: number;
+  accompaniment: AccompanimentEvent[];
 };
 
 const INITIAL_MIX: Record<string, TrackMix> = {
@@ -80,6 +81,8 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const [takes, setTakes] = useState<Take[]>([]);
   const [recording, setRecording] = useState(false);
   const [recordingStarting, setRecordingStarting] = useState(false);
+  const [monitoring, setMonitoring] = useState(false);
+  const [monitorPending, setMonitorPending] = useState(false);
   const [takeNameDrafts, setTakeNameDrafts] = useState<Record<string, string>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -94,9 +97,13 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const [trackLevels, setTrackLevels] = useState<Record<string, number>>({});
   const [livePeaks, setLivePeaks] = useState<number[]>([]);
   const [activeTakeId, setActiveTakeId] = useState<string | null>(null);
+  const [takeStarting, setTakeStarting] = useState(false);
   const [takeProgress, setTakeProgress] = useState(0);
   const [error, setError] = useState('');
   const recordingRef = useRef<RecordingSession | null>(null);
+  const liveSessionRef = useRef<RecordingSession | null>(null);
+  const monitoringRef = useRef(false);
+  const liveRequestRef = useRef(0);
   const inputMonitorRef = useRef<InputMonitor | null>(null);
   const monitorRequestRef = useRef(0);
   const recordingStartingRef = useRef(false);
@@ -106,9 +113,15 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const transportStartingRef = useRef(false);
   const transportResolveRef = useRef<((started: boolean) => void) | null>(null);
   const transportOptionsRef = useRef({ bpm, loop, metronome, key });
+  const mixRef = useRef(mix);
   const fullPeaksRef = useRef<number[]>([]);
   const loopPeaksRef = useRef<number[]>([]);
   const recordStartRef = useRef(0);
+  const recordAudioStartRef = useRef(0);
+  const recentChordsRef = useRef<AccompanimentEvent[]>([]);
+  const recordedChordsRef = useRef<AccompanimentEvent[]>([]);
+  const takeTimerRef = useRef<number | null>(null);
+  const takeRequestRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement>(null);
   const settingsCloseRef = useRef<HTMLButtonElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -116,6 +129,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const takesRef = useRef<Take[]>([]);
   const chords = getProgression(key);
   transportOptionsRef.current = { bpm, loop, metronome, key };
+  mixRef.current = mix;
 
   useEffect(() => {
     takesRef.current = takes;
@@ -125,6 +139,10 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     mountedRef.current = false;
     const session = recordingRef.current;
     if (session) void session.dispose();
+    if (liveSessionRef.current && liveSessionRef.current !== session) void liveSessionRef.current.dispose();
+    liveRequestRef.current += 1;
+    takeRequestRef.current += 1;
+    if (takeTimerRef.current !== null) window.clearInterval(takeTimerRef.current);
     monitorRequestRef.current += 1;
     if (inputMonitorRef.current) void inputMonitorRef.current.dispose();
     if (playbackTimerRef.current !== null) window.clearInterval(playbackTimerRef.current);
@@ -146,7 +164,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   }, [isPlaying, position.bar, position.beat]);
 
   useEffect(() => {
-    if (!recordingRef.current && !activeTakeId && !isPlaying) return;
+    if (!recordingRef.current && !monitoring && !activeTakeId && !isPlaying) return;
     const timer = window.setInterval(() => {
       const session = recordingRef.current;
       if (session) {
@@ -160,6 +178,8 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         if (loopPeaksRef.current.length > 1200) loopPeaksRef.current = loopPeaksRef.current.slice(-1200);
         setLivePeaks([...loopPeaksRef.current]);
         setInputDb(db);
+      } else if (monitoring && liveSessionRef.current) {
+        setInputDb(amplitudeToDb(readRms(liveSessionRef.current.analyser)));
       }
       const engine = audioEngineRef.current;
       if (engine) {
@@ -172,7 +192,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
       }
     }, 50);
     return () => window.clearInterval(timer);
-  }, [activeTakeId, isPlaying, mix, recording]);
+  }, [activeTakeId, isPlaying, mix, monitoring, recording]);
 
   useEffect(() => {
     if (!recording) return;
@@ -192,6 +212,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
 
   useEffect(() => {
     audioEngineRef.current?.setMixes(mix);
+    liveSessionRef.current?.setMonitorGain(monitoringRef.current ? trackGain('yourplay', mix) : 0);
   }, [mix]);
 
   useEffect(() => {
@@ -273,6 +294,8 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
           displayAt = rebased.displayAt;
           if (lastScheduledAt !== null) {
             engine!.retimeChord('bgm', lastScheduledAt, hasPendingDisplayBeat ? lastScheduledAt + duration : scheduledAt);
+            const event = recentChordsRef.current.find((item) => item.start === lastScheduledAt);
+            if (event) event.duration = (hasPendingDisplayBeat ? lastScheduledAt + duration : scheduledAt) - lastScheduledAt;
           }
           lastBpm = options.bpm;
         }
@@ -285,7 +308,12 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
             const positionAtEvent = positionAtBeat(mainBeat);
             if (options.metronome) engine!.scheduleClick('metronome', scheduledAt, positionAtEvent.beat === 1);
             const chord = getProgression(options.key)[positionAtEvent.bar - 1]?.chord;
-            if (chord) engine!.scheduleChord('bgm', chordFrequencies(chord), scheduledAt, duration);
+            if (chord) {
+              const event = { start: scheduledAt, duration, frequencies: chordFrequencies(chord) };
+              engine!.scheduleChord('bgm', event.frequencies, scheduledAt, duration);
+              recentChordsRef.current = [...recentChordsRef.current.filter((item) => item.start + item.duration > now), event];
+              if (recordingRef.current) recordedChordsRef.current.push(event);
+            }
           }
           lastScheduledAt = scheduledAt;
           scheduledBeat += 1;
@@ -327,6 +355,9 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     playbackTimerRef.current = null;
     audioEngineRef.current?.stopTrack('bgm');
     audioEngineRef.current?.stopTrack('metronome');
+    const now = audioEngineRef.current?.context.currentTime ?? 0;
+    for (const event of recentChordsRef.current) event.duration = Math.max(0, Math.min(event.duration, now - event.start));
+    recentChordsRef.current = [];
     transportResolveRef.current?.(false);
     setCountInActive(false);
     setTrackLevels((current) => ({ ...current, bgm: -60, metronome: -60 }));
@@ -334,6 +365,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   }
 
   function toggleTransport() {
+    if (activeTakeId || takeStarting) stopTake();
     if (isPlaying) {
       stopTransport();
       return;
@@ -395,6 +427,38 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     }
   }
 
+  async function toggleMonitoring() {
+    if (monitoringRef.current) {
+      monitoringRef.current = false;
+      setMonitoring(false);
+      liveSessionRef.current?.setMonitorGain(0);
+      if (!recordingRef.current) {
+        const session = liveSessionRef.current;
+        liveSessionRef.current = null;
+        if (session) await session.dispose();
+      }
+      return;
+    }
+    const request = ++liveRequestRef.current;
+    setMonitorPending(true);
+    setError('');
+    try {
+      const session = liveSessionRef.current ?? await createRecordingSession(deviceId, echoCancellation, inputChannel);
+      if (!mountedRef.current || request !== liveRequestRef.current) {
+        if (session !== recordingRef.current) await session.dispose();
+        return;
+      }
+      liveSessionRef.current = session;
+      monitoringRef.current = true;
+      setMonitoring(true);
+      session.setMonitorGain(trackGain('yourplay', mixRef.current));
+    } catch (reason) {
+      if (mountedRef.current) setError(reason instanceof Error ? reason.message : '入力モニターを開始できませんでした。');
+    } finally {
+      if (mountedRef.current && request === liveRequestRef.current) setMonitorPending(false);
+    }
+  }
+
   async function startRecording() {
     if (recordingStartingRef.current || recordingRef.current) return;
     recordingStartingRef.current = true;
@@ -402,13 +466,13 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     setError('');
     let session: RecordingSession | null = null;
     try {
-      session = await createRecordingSession(deviceId, echoCancellation, inputChannel);
+      session = liveSessionRef.current ?? await createRecordingSession(deviceId, echoCancellation, inputChannel);
       if (!mountedRef.current) {
         await session.dispose();
         return;
       }
       if (!isPlaying && !await beginTransport()) {
-        await session.dispose();
+        if (session !== liveSessionRef.current) await session.dispose();
         return;
       }
       if (!mountedRef.current) {
@@ -418,13 +482,16 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
       fullPeaksRef.current = [];
       loopPeaksRef.current = [];
       recordStartRef.current = performance.now();
+      recordAudioStartRef.current = audioEngineRef.current?.context.currentTime ?? 0;
+      recordedChordsRef.current = recentChordsRef.current.filter((event) => event.start + event.duration > recordAudioStartRef.current);
       session.start();
       recordingRef.current = session;
+      liveSessionRef.current = session;
       setInputDb(-60);
       setLivePeaks([]);
       setRecording(true);
     } catch (reason) {
-      if (session) await session.dispose();
+      if (session && session !== liveSessionRef.current) await session.dispose();
       if (mountedRef.current) setError(reason instanceof Error ? reason.message : '録音を開始できませんでした。マイクの許可を確認してください。');
     } finally {
       recordingStartingRef.current = false;
@@ -437,10 +504,17 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     if (!session) return;
     recordingRef.current = null;
     setRecording(false);
+    recordingStartingRef.current = true;
+    setRecordingStarting(true);
+    const end = audioEngineRef.current?.context.currentTime ?? recordAudioStartRef.current;
+    const accompaniment = clipAccompaniment(recordedChordsRef.current, recordAudioStartRef.current, end);
     try {
       const blob = await session.stop();
       const duration = (performance.now() - recordStartRef.current) / 1000;
-      await session.dispose();
+      if (!monitoringRef.current) {
+        liveSessionRef.current = null;
+        await session.dispose();
+      }
       if (!blob.size) return;
       const id = `${Date.now()}-${takesRef.current.length + 1}`;
       const take: Take = {
@@ -449,6 +523,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         url: URL.createObjectURL(blob),
         waveform: [...fullPeaksRef.current],
         duration,
+        accompaniment,
       };
       setTakes((current) => [...current, take]);
       takesRef.current = [...takesRef.current, take];
@@ -457,24 +532,38 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     } catch {
       if (mountedRef.current) setError('録音データを確定できませんでした。');
       await session.dispose();
+      liveSessionRef.current = null;
+      monitoringRef.current = false;
+      setMonitoring(false);
+    } finally {
+      recordingStartingRef.current = false;
+      if (mountedRef.current) setRecordingStarting(false);
     }
+  }
+
+  function stopTake() {
+    takeRequestRef.current += 1;
+    if (takeTimerRef.current !== null) window.clearInterval(takeTimerRef.current);
+    takeTimerRef.current = null;
+    setTakeStarting(false);
+    audioRef.current?.pause();
+    audioEngineRef.current?.stopTrack('bgm');
+    setActiveTakeId(null);
+    setTakeProgress(0);
+    setTrackLevels((current) => ({ ...current, bgm: -60, ...(activeTakeId ? { [`take:${activeTakeId}`]: -60 } : {}) }));
   }
 
   function playTake(take: Take) {
     const audio = audioRef.current;
     if (!audio) return;
     if (activeTakeId === take.id) {
-      audio.pause();
-      audio.currentTime = 0;
-      setActiveTakeId(null);
-      setTakeProgress(0);
-      setTrackLevels((current) => ({ ...current, [`take:${take.id}`]: -60 }));
+      stopTake();
       return;
     }
-    if (activeTakeId) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
+    stopTake();
+    if (isPlaying) stopTransport();
+    const request = ++takeRequestRef.current;
+    setTakeStarting(true);
     setTakeProgress(0);
     let engine = audioEngineRef.current;
     if (!engine) {
@@ -486,11 +575,37 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
       setMix((current) => ({ ...current, [trackId]: { volume: 0.8, mute: false, solo: false } }));
     }
     engine.ensureTrack('yourplay');
+    engine.ensureTrack('bgm');
     engine.ensureTrack(trackId, 'yourplay');
     engine.setMixes({ ...mix, [trackId]: mix[trackId] ?? { volume: 0.8, mute: false, solo: false } });
     engine.connectMediaElement(audio, trackId, 'yourplay');
     audio.src = take.url;
-    void engine.resume().then(() => audio.play()).then(() => setActiveTakeId(take.id)).catch((reason: unknown) => {
+    void engine.resume().then(() => {
+      if (request !== takeRequestRef.current) return;
+      return audio.play();
+    }).then(() => {
+      if (request !== takeRequestRef.current) return;
+      setActiveTakeId(take.id);
+      setTakeStarting(false);
+      let next = 0;
+      const currentEngine = engine!;
+      const schedule = () => {
+        if (audio.paused) return;
+        const now = currentEngine.context.currentTime;
+        const position = audio.currentTime;
+        while (next < take.accompaniment.length && take.accompaniment[next].start < position + 0.1) {
+          const event = take.accompaniment[next++];
+          const skipped = Math.max(0, position - event.start);
+          if (skipped < event.duration) {
+            currentEngine.scheduleChord('bgm', event.frequencies, now + Math.max(0, event.start - position), event.duration - skipped);
+          }
+        }
+      };
+      schedule();
+      takeTimerRef.current = window.setInterval(schedule, 20);
+    }).catch((reason: unknown) => {
+      if (request !== takeRequestRef.current) return;
+      setTakeStarting(false);
       if (reason instanceof Error && reason.name === 'AbortError') return;
       setError('この録音を再生できませんでした。');
     });
@@ -526,7 +641,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     <div className="studio">
       <header className="topbar">
         <div className="brand"><span className="brand-mark" aria-hidden="true">D</span><div><h1>Drijam</h1><p>GUITAR PRACTICE STUDIO</p></div></div>
-        <p className="session-state" role="status"><span className={`status-dot${isPlaying ? ' active' : ''}`} />{countInActive ? `カウントイン ${countInBeat}/4` : isPlaying ? '再生中' : '停止中'}{recording && <span className="recording-label">● 録音中</span>}</p>
+        <p className="session-state" role="status"><span className={`status-dot${isPlaying || activeTakeId ? ' active' : ''}`} />{countInActive ? `カウントイン ${countInBeat}/4` : activeTakeId ? 'Take再生中' : isPlaying ? '再生中' : '停止中'}{recording && <span className="recording-label">● 録音中</span>}</p>
       </header>
 
       <div className="layout">
@@ -534,7 +649,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
           <section className="transport" aria-label="トランスポート">
             <div className="transport-actions">
               <button type="button" className={`play-button${isPlaying ? ' playing' : ''}`} onClick={toggleTransport}><span aria-hidden="true">{isPlaying ? '■' : '▶'}</span> {isPlaying ? '停止' : '再生'}</button>
-              <button type="button" className={`record-button${recording ? ' recording' : ''}`} disabled={recordingStarting} onClick={() => recording ? void stopRecording() : void startRecording()}><span aria-hidden="true">●</span> {recording ? '録音停止' : recordingStarting ? '準備中' : '録音'}</button>
+              <button type="button" className={`record-button${recording ? ' recording' : ''}`} disabled={recordingStarting || monitorPending || takeStarting || !!activeTakeId} onClick={() => recording ? void stopRecording() : void startRecording()}><span aria-hidden="true">●</span> {recording ? '録音停止' : recordingStarting ? '準備中' : '録音'}</button>
             </div>
             <div className="transport-settings">
               <label className="transport-setting key-setting"><span className="label">KEY</span><select aria-label="Key" value={key} onChange={(event) => setKey(event.currentTarget.value)}>{KEYS.map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -576,7 +691,9 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
               <div className="track-channel">
                 <div className="channel-heading"><span className="track-icon" aria-hidden="true">♫</span><strong id="yourplay-title">YourPlay</strong></div>
                 <div className="channel-actions"><button ref={settingsButtonRef} type="button" className="settings-button" onClick={() => void openSettings()}>⚙ 録音設定</button><span className={`input-status${recording ? ' active' : ''}`}>{recording ? '録音中' : '入力待機'}</span></div>
-                <MixerControls id="YourPlay" mix={mix.yourplay} audible={yourPlayAudible} db={recording ? inputDb : activeTakeId ? trackLevels[`take:${activeTakeId}`] ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix('yourplay', { volume })} onToggle={(mode) => toggleMix('yourplay', mode)} />
+                <button type="button" className="settings-button" aria-pressed={monitoring} disabled={monitorPending || recordingStarting} onClick={() => void toggleMonitoring()}>{monitorPending ? '接続中…' : monitoring ? '入力モニター ON' : '入力モニター OFF'}</button>
+                <span className="input-status">モニターはヘッドホンを使用</span>
+                <MixerControls id="YourPlay" mix={mix.yourplay} audible={yourPlayAudible} db={recording || monitoring ? inputDb : activeTakeId ? trackLevels[`take:${activeTakeId}`] ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix('yourplay', { volume })} onToggle={(mode) => toggleMix('yourplay', mode)} />
               </div>
               <div className="track-content yourplay-wave" aria-label="YourPlay 録音波形"><Waveform peaks={livePeaks} className={recording ? 'live' : ''} /><span className="wave-caption">{recording ? 'LIVE INPUT' : '録音すると波形を表示'}</span></div>
             </div>
@@ -586,14 +703,14 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
           <section className="takes" aria-labelledby="takes-title">
             <div className="takes-heading"><h2 id="takes-title">録音履歴</h2><span>{takes.length} Takes</span></div>
             {takes.length === 0 ? <p className="empty-takes">録音を停止するとTakeがここに追加されます</p> : <div className="take-list">{takes.map((take) => <div className="take-entry" key={take.id}><div className="take-row">
-              <button type="button" className="take-play" aria-label={`${activeTakeId === take.id ? '停止' : '再生'} ${take.name}`} onClick={() => playTake(take)}>{activeTakeId === take.id ? '■' : '▶'}</button>
+              <button type="button" className="take-play" disabled={recording || recordingStarting} aria-label={`${activeTakeId === take.id ? '停止' : '再生'} ${take.name}`} onClick={() => playTake(take)}>{activeTakeId === take.id ? '■' : '▶'}</button>
               <input aria-label={`${take.name}の名前`} value={takeNameDrafts[take.id] ?? take.name} onChange={(event) => { const name = event.currentTarget.value; setTakeNameDrafts((current) => ({ ...current, [take.id]: name })); }} onBlur={() => commitTakeName(take)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitTakeName(take); } }} />
               <div className="take-wave-position"><Waveform peaks={take.waveform} className="take-waveform" /><i style={{ left: `${takeProgress * 100}%`, opacity: activeTakeId === take.id ? 1 : 0 }} /></div>
               <span className="take-duration">{Math.floor(take.duration / 60)}:{String(Math.floor(take.duration % 60)).padStart(2, '0')}</span>
               <span className="take-playback-note">全長再生</span>
             </div><div className="take-mixer"><MixerControls id={take.name} mix={mix[`take:${take.id}`] ?? { volume: 0.8, mute: false, solo: false }} audible={playbackPathGain(`take:${take.id}`, 'yourplay', { ...mix, [`take:${take.id}`]: mix[`take:${take.id}`] ?? { volume: 0.8, mute: false, solo: false } }) > 0} db={trackLevels[`take:${take.id}`] ?? Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix(`take:${take.id}`, { volume })} onToggle={(mode) => toggleMix(`take:${take.id}`, mode)} /></div></div>)}</div>}
           </section>
-          <audio ref={audioRef} hidden onEnded={() => { if (activeTakeId) setTrackLevels((current) => ({ ...current, [`take:${activeTakeId}`]: -60 })); setActiveTakeId(null); setTakeProgress(0); }} />
+          <audio ref={audioRef} hidden onEnded={stopTake} />
         </main>
 
         <aside className="chat" aria-labelledby="chat-title">
@@ -619,11 +736,11 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         }
       }}>
         <div className="modal-heading"><div><p className="eyebrow">INPUT SETTINGS</p><h2 id="recording-settings-title">録音設定</h2></div><button ref={settingsCloseRef} type="button" aria-label="設定を閉じる" onClick={closeSettings}>×</button></div>
-        <label>入力デバイス<select aria-label="入力デバイス" disabled={recording || recordingStarting} value={deviceId} onChange={(event) => { stopInputMonitor(); setSettingsError(''); setDeviceId(event.currentTarget.value); }}><option value="">システム既定の入力</option>{deviceId && !devices.some((device) => device.deviceId === deviceId) && <option value={deviceId}>選択した入力（未接続または未確認）</option>}{devices.map((device, index) => <option value={device.deviceId} key={device.deviceId || index}>{device.label || `オーディオ入力 ${index + 1}（許可後に名前を表示）`}</option>)}</select></label>
-        <label>録音チャンネル<select aria-label="録音チャンネル" disabled={recording || recordingStarting} value={inputChannel} onChange={(event) => setInputChannel(event.currentTarget.value as InputChannel)}><option value="stereo">ステレオ（L + R）</option><option value="left">L（入力1）</option><option value="right" disabled={inputMonitor?.channelCount !== undefined && inputMonitor.channelCount < 2}>R（入力2）</option></select></label>
-        <label className="checkbox-setting"><input type="checkbox" disabled={recording || recordingStarting} checked={echoCancellation} onChange={(event) => { stopInputMonitor(); setEchoCancellation(event.currentTarget.checked); }} /> エコーキャンセル・ノイズ抑制</label>
-        <button type="button" className="settings-button" disabled={recording || recordingStarting || monitorStarting} onClick={() => void checkInput()}>{monitorStarting ? '接続中…' : '入力を接続・確認'}</button>
-        {recording || recordingStarting ? <p className="modal-note">録音中は入力設定を変更できません。</p> : <p className="modal-note">接続時にマイクの使用許可を求めます。許可後に機器名が表示されます。デバイスや設定を変更した場合は再接続してください。音声はこの端末内で処理します。</p>}
+        <label>入力デバイス<select aria-label="入力デバイス" disabled={recording || recordingStarting || monitoring || monitorPending} value={deviceId} onChange={(event) => { stopInputMonitor(); setSettingsError(''); setDeviceId(event.currentTarget.value); }}><option value="">システム既定の入力</option>{deviceId && !devices.some((device) => device.deviceId === deviceId) && <option value={deviceId}>選択した入力（未接続または未確認）</option>}{devices.map((device, index) => <option value={device.deviceId} key={device.deviceId || index}>{device.label || `オーディオ入力 ${index + 1}（許可後に名前を表示）`}</option>)}</select></label>
+        <label>録音チャンネル<select aria-label="録音チャンネル" disabled={recording || recordingStarting || monitoring || monitorPending} value={inputChannel} onChange={(event) => setInputChannel(event.currentTarget.value as InputChannel)}><option value="stereo">ステレオ（L + R）</option><option value="left">L（入力1）</option><option value="right" disabled={inputMonitor?.channelCount !== undefined && inputMonitor.channelCount < 2}>R（入力2）</option></select></label>
+        <label className="checkbox-setting"><input type="checkbox" disabled={recording || recordingStarting || monitoring || monitorPending} checked={echoCancellation} onChange={(event) => { stopInputMonitor(); setEchoCancellation(event.currentTarget.checked); }} /> エコーキャンセル・ノイズ抑制</label>
+        <button type="button" className="settings-button" disabled={recording || recordingStarting || monitoring || monitorPending || monitorStarting} onClick={() => void checkInput()}>{monitorStarting ? '接続中…' : '入力を接続・確認'}</button>
+        {recording || recordingStarting || monitoring || monitorPending ? <p className="modal-note">録音・入力モニター中は入力設定を変更できません。</p> : <p className="modal-note">接続時にマイクの使用許可を求めます。許可後に機器名が表示されます。デバイスや設定を変更した場合は再接続してください。音声はこの端末内で処理します。</p>}
         {inputMonitor && <div className="input-monitor"><p role="status">接続中: {inputMonitor.label || '入力デバイス'}（{inputMonitor.channelCount === undefined ? 'チャンネル数を確認できません' : `${inputMonitor.channelCount}チャンネル`}）</p>{(['left', 'right'] as const).map((channel) => <div className="input-monitor-row" key={channel}><span>{channel === 'left' ? 'L' : 'R'}</span><meter aria-label={`${channel === 'left' ? 'L' : 'R'} 入力レベル`} min={-60} max={0} value={monitorLevels[channel]} /><span>{monitorLevels[channel]} dB</span></div>)}{inputMonitor.channelCount !== undefined && inputMonitor.channelCount < 2 && <p>モノラル入力ではRを選択できません。Lまたはステレオを選択してください。</p>}</div>}
         {settingsError && <p className="error-message" role="alert">{settingsError}</p>}
         <button type="button" className="modal-done" onClick={closeSettings}>完了</button>

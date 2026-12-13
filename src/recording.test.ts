@@ -24,13 +24,17 @@ describe('recording signal analysis', () => {
       const analysers = Array.from({ length: 3 }, () => ({ fftSize: 0, connect: vi.fn() }));
       let analyserIndex = 0;
       const destination = { stream: {} };
+      const monitorGain = { gain: { value: 1, setTargetAtTime: vi.fn() }, connect: vi.fn() };
       const context = {
         state: 'running',
+        currentTime: 0,
+        destination: {},
         resume: vi.fn().mockResolvedValue(undefined),
         close: vi.fn().mockResolvedValue(undefined),
         createMediaStreamSource: vi.fn(() => source),
         createChannelSplitter: vi.fn(() => splitter),
         createAnalyser: vi.fn(() => analysers[analyserIndex++]),
+        createGain: vi.fn(() => monitorGain),
         createMediaStreamDestination: vi.fn(() => destination),
       };
       const getUserMedia = vi.fn().mockResolvedValue(stream);
@@ -44,7 +48,7 @@ describe('recording signal analysis', () => {
         start() { this.state = 'recording'; }
         stop() { this.state = 'inactive'; recorderStop(); }
       });
-      return { context, destination, getUserMedia, source, splitter, analysers, track, recorderStop };
+      return { context, destination, getUserMedia, source, splitter, analysers, track, recorderStop, monitorGain };
     }
 
     it('requests the selected stereo input and routes the right channel into the recording', async () => {
@@ -126,6 +130,18 @@ describe('recording signal analysis', () => {
       await session.dispose();
       expect(recorderStop).toHaveBeenCalledOnce();
       expect(track.stop).toHaveBeenCalledOnce();
+    });
+
+    it('keeps monitoring silent by default and changes only the monitor output gain', async () => {
+      const { monitorGain, context, analysers, destination } = mockAudio();
+      const session = await createRecordingSession('', false, 'left');
+      expect(monitorGain.gain.value).toBe(0);
+      expect(analysers[0].connect).toHaveBeenCalledWith(destination);
+      expect(analysers[0].connect).toHaveBeenCalledWith(monitorGain);
+      expect(monitorGain.connect).toHaveBeenCalledWith(context.destination);
+      session.setMonitorGain(0.5);
+      expect(monitorGain.gain.setTargetAtTime).toHaveBeenCalledWith(0.5, 0, 0.015);
+      await session.dispose();
     });
   });
 

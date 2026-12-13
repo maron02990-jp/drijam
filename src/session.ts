@@ -36,6 +36,20 @@ export type TakeName = {
   name: string;
 };
 
+export type AccompanimentEvent = {
+  start: number;
+  duration: number;
+  frequencies: number[];
+};
+
+export function clipAccompaniment(events: AccompanimentEvent[], start: number, end: number): AccompanimentEvent[] {
+  return events.flatMap((event) => {
+    const from = Math.max(start, event.start);
+    const to = Math.min(end, event.start + event.duration);
+    return to > from ? [{ start: from - start, duration: to - from, frequencies: event.frequencies }] : [];
+  });
+}
+
 export function getProgression(key: string): Array<{ chord: string; degree: string }> {
   const tonic = ROOT_SEMITONES[key] ?? 0;
   const spellings = FLAT_SIGNATURES.has(key) ? FLAT_KEYS : SHARP_KEYS;

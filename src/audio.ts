@@ -57,10 +57,11 @@ export class WebAudioEngine {
     for (const frequency of frequencies) {
       const oscillator = this.context.createOscillator();
       const envelope = this.context.createGain();
+      const attack = Math.min(0.025, duration * 0.2);
       oscillator.type = 'sine';
       oscillator.frequency.setValueAtTime(frequency, when);
       envelope.gain.setValueAtTime(0.0001, when);
-      envelope.gain.linearRampToValueAtTime(0.07, when + 0.025);
+      envelope.gain.linearRampToValueAtTime(0.07, when + attack);
       envelope.gain.setValueAtTime(0.07, when + duration * 0.8);
       envelope.gain.linearRampToValueAtTime(0.0001, when + duration);
       oscillator.connect(envelope);

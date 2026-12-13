@@ -79,6 +79,7 @@ export async function createInputMonitor(deviceId: string, echoCancellation: boo
 
 export type RecordingSession = {
   analyser: AnalyserNode;
+  setMonitorGain: (gain: number) => void;
   start: () => void;
   stop: () => Promise<Blob>;
   dispose: () => Promise<void>;
@@ -96,8 +97,11 @@ export async function createRecordingSession(deviceId: string, echoCancellation:
     const context = input.context;
     const analyser = context.createAnalyser();
     const destination = context.createMediaStreamDestination();
+    const monitorGain = context.createGain();
     const chunks: BlobPart[] = [];
 
+    monitorGain.gain.value = 0;
+    monitorGain.connect(context.destination);
     analyser.fftSize = 1024;
     if (channel === 'stereo') {
       input.source.connect(analyser);
@@ -107,6 +111,7 @@ export async function createRecordingSession(deviceId: string, echoCancellation:
       splitter.connect(analyser, channel === 'left' ? 0 : 1);
     }
     analyser.connect(destination);
+    analyser.connect(monitorGain);
 
     const recorder = new MediaRecorder(destination.stream);
     recorder.addEventListener('dataavailable', (event) => {
@@ -115,7 +120,8 @@ export async function createRecordingSession(deviceId: string, echoCancellation:
 
     return {
       analyser,
-      start: () => recorder.start(250),
+      setMonitorGain: (gain) => monitorGain.gain.setTargetAtTime(gain, context.currentTime, 0.015),
+      start: () => { chunks.length = 0; recorder.start(250); },
       stop: () => new Promise((resolve, reject) => {
         if (recorder.state === 'inactive') {
           resolve(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));

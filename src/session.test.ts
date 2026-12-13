@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseBeatTime, rebaseTransportTimes, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
+import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, clipAccompaniment, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseBeatTime, rebaseTransportTimes, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
 
 describe('practice session state', () => {
+  it('clips accompaniment to the recording, preserving mid-beat offsets and silence', () => {
+    const events = [
+      { start: 5, duration: 2, frequencies: [100] },
+      { start: 7, duration: 1, frequencies: [200] },
+      { start: 11, duration: 2, frequencies: [300] },
+      { start: 15, duration: 1, frequencies: [400] },
+    ];
+    expect(clipAccompaniment(events, 6, 12)).toEqual([
+      { start: 0, duration: 1, frequencies: [100] },
+      { start: 1, duration: 1, frequencies: [200] },
+      { start: 5, duration: 1, frequencies: [300] },
+    ]);
+    expect(clipAccompaniment(events, 20, 21)).toEqual([]);
+  });
   it('starts at 120 BPM and changes by the requested amount', () => {
     expect(INITIAL_BPM).toBe(120);
     expect(changeBpm(INITIAL_BPM, 1)).toBe(121);
