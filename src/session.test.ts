@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advancePosition, changeBpm, INITIAL_BPM, MAX_BPM, MIN_BPM, togglePlaying } from './session';
+import { advancePosition, amplitudeToDb, changeBpm, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, renameTake, takeName, togglePlaying, volumeToDb, type TrackMix } from './session';
 
 describe('practice session state', () => {
   it('starts at 120 BPM and changes by the requested amount', () => {
@@ -24,5 +24,38 @@ describe('practice session state', () => {
     expect(advancePosition({ bar: 1, beat: 1 })).toEqual({ bar: 1, beat: 2 });
     expect(advancePosition({ bar: 2, beat: 4 })).toEqual({ bar: 3, beat: 1 });
     expect(advancePosition({ bar: 4, beat: 4 })).toEqual({ bar: 1, beat: 1 });
+  });
+
+  it('transposes chord names and Roman numeral degrees with the selected key', () => {
+    expect(getProgression('C')).toEqual([
+      { chord: 'Cmaj7', degree: 'Imaj7' },
+      { chord: 'Am7', degree: 'vi7' },
+      { chord: 'Dm7', degree: 'ii7' },
+      { chord: 'G7', degree: 'V7' },
+    ]);
+    expect(getProgression('D').map(({ chord }) => chord)).toEqual(['Dmaj7', 'Bm7', 'Em7', 'A7']);
+    expect(getProgression('Eb').map(({ chord }) => chord)).toEqual(['Ebmaj7', 'Cm7', 'Fm7', 'Bb7']);
+  });
+
+  it('resolves mixer mute, solo, and volume levels', () => {
+    const tracks: Record<string, TrackMix> = {
+      bgm: { volume: 0.5, mute: false, solo: true },
+      yourplay: { volume: 1, mute: false, solo: false },
+    };
+    expect(isTrackAudible('bgm', tracks)).toBe(true);
+    expect(isTrackAudible('yourplay', tracks)).toBe(false);
+    expect(isTrackAudible('bgm', { ...tracks, bgm: { ...tracks.bgm, mute: true } })).toBe(false);
+    expect(volumeToDb(1)).toBe(0);
+    expect(volumeToDb(0.5)).toBe(-6);
+    expect(volumeToDb(0)).toBe(Number.NEGATIVE_INFINITY);
+    expect(amplitudeToDb(0)).toBe(-60);
+    expect(amplitudeToDb(1)).toBe(0);
+  });
+
+  it('numbers takes and renames a take without accepting a blank name', () => {
+    const takes = [{ id: 'a', name: takeName(1) }, { id: 'b', name: takeName(2) }];
+    expect(takeName(3)).toBe('Take 3');
+    expect(renameTake(takes, 'b', '  Intro take  ')).toEqual([takes[0], { id: 'b', name: 'Intro take' }]);
+    expect(renameTake(takes, 'b', '   ')).toEqual(takes);
   });
 });

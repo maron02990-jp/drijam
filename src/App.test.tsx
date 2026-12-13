@@ -9,7 +9,7 @@ describe('App', () => {
   it('displays the studio areas and initial session controls', () => {
     const markup = renderToStaticMarkup(<App />);
     expect(markup).toContain('<h1>Drijam</h1>');
-    for (const text of ['トランスポート', 'コード進行', 'AIチャット', 'Cmaj7', 'Am7', 'Dm7', 'G7', 'メトロノーム', 'カウントイン', '録音']) {
+    for (const text of ['トランスポート', 'Playing / BGM', 'YourPlay', 'AIチャット', 'Cmaj7', 'Am7', 'Dm7', 'G7', 'Imaj7', 'vi7', 'ii7', 'V7', 'メトロノーム', 'カウントイン', '録音', '録音履歴', '録音設定', '音量', 'Solo', 'Mute']) {
       expect(markup).toContain(text);
     }
     expect(markup).toContain('>120</output>');
@@ -20,7 +20,8 @@ describe('App', () => {
     expect(markup).toContain('音声は再生されません');
     expect(markup).toContain('aria-label="再生位置: 1小節 1拍"');
     expect(markup).toContain('aria-pressed="true"');
-    expect(markup).toContain('disabled="" aria-label="録音（準備中）"');
+    expect(markup).toContain('aria-label="BGM レベル"');
+    expect(markup).toContain('aria-label="YourPlay レベル"');
     expect(markup).toContain('disabled="">送信</button>');
     expect(markup).not.toContain('COMING SOON');
     expect(markup).not.toContain('指板・スケール・コードフォーム');
