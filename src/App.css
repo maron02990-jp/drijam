@@ -184,9 +184,9 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .modal-heading button { width: 30px; height: 30px; border: 1px solid #46524a; border-radius: 5px; color: #dce5df; background: #252e28; font-size: 1.2rem; }
 .recording-modal > label:not(.checkbox-setting) { display: block; margin: 13px 0; color: #c4cec7; font-size: .75rem; }
 .recording-modal select { display: block; width: 100%; margin-top: 7px; padding: 9px; border: 1px solid #455149; border-radius: 5px; background: #202924; font-size: .77rem; }
-.input-gain-setting { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin: 17px 0; color: #c4cec7; font-size: .75rem; }
-.input-gain-setting output { color: #e7ece9; font-variant-numeric: tabular-nums; }
-.input-gain-setting input { grid-column: 1 / -1; width: 100%; accent-color: #9bc9a9; }
+.input-monitor { display: grid; gap: 7px; margin: 12px 0; color: #c4cec7; font-size: .72rem; }
+.input-monitor-row { display: grid; grid-template-columns: 14px 1fr 50px; align-items: center; gap: 8px; }
+.input-monitor-row meter { width: 100%; height: 14px; }
 .checkbox-setting { display: flex; align-items: center; gap: 8px; margin: 18px 0; color: #c7d0ca; font-size: .73rem; }
 .checkbox-setting input { accent-color: #9bc9a9; }
 .modal-note { padding: 10px; border-left: 2px solid #607d69; color: #a8b5ac; background: #222c26; font-size: .68rem; line-height: 1.6; }

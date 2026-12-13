@@ -20,7 +20,7 @@ Vite の `base` は `./` です。ビルド成果物は相対パスでアセッ�
 - ループ、カウントイン、メトロノーム: `Studio` 内のUI状態です。音声スケジューラはループ終端、再生前の1小節カウントイン、および拍ごとのクリックに反映します。
 - `position`: `Studio` 内の現在の小節・拍です。再生中にBPMに応じて進み、4小節の末尾から先頭に戻ります。停止時は先頭に戻ります。
 - `key`: `Studio` の選択状態です。`getProgression` が固定されたコード進行パターンを選択Keyへ移調し、度数を計算します。
-- 録音セッション: `recording.ts` がマイクストリーム、入力GainNode、AnalyserNode、MediaRecorderの生成と破棄を担当します。録音Blobと波形サンプルはReact state/refsで一時保持され、ページ終了後は保存されません。
+- 入力確認・録音セッション: `recording.ts` は選択した入力に2チャンネルを優先要求し、確認時はChannelSplitterNodeとAnalyserNodeでL/Rレベルを計測します。録音時はステレオ入力をそのまま、または選択したL/Rを分離してMediaRecorderに渡します。ブラウザーがモノラルと報告した場合、R録音を拒否します。設定を閉じるか変更すると確認用ストリームを停止します。録音Blobと波形サンプルはReact state/refsで一時保持され、ページ終了後は保存されません。
 - `takes`: `Studio` 内のTake名、Blob URL、波形サンプル、時間です。Blob URLは画面破棄時に解放し、Take全体をHTMLAudioElement経由で再生します。再生位置と個別ミキサーを保持します。
 - `mix`: BGM、メトロノーム、YourPlay、各Takeの音量、Solo、Mute状態です。`audio.ts` はGainNodeとAnalyserNodeをトラックごとに生成し、ソロ／ミュートを実効ゲインへ反映します。メーターはトラック出力または録音入力の実測値です。
 

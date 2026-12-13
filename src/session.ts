@@ -96,10 +96,6 @@ export function rebaseTransportTimes(
   };
 }
 
-export function clampInputGain(value: number): number {
-  return Math.max(0, Math.min(2, value));
-}
-
 export function positionAtBeat(beatIndex: number): Position {
   const beatsPerLoop = BARS_PER_LOOP * BEATS_PER_BAR;
   const beat = Math.max(0, Math.floor(beatIndex)) % beatsPerLoop;

@@ -3,7 +3,7 @@ import {
   amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, getProgression, INITIAL_BPM, isTrackAudible, KEYS,
   MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseTransportTimes, renameTake, takeName, togglePlaying, volumeToDb, type Position, type TakeName, type TrackMix,
 } from './session';
-import { createRecordingSession, readRms, sampleWaveform, type RecordingSession } from './recording';
+import { createInputMonitor, createRecordingSession, readRms, sampleWaveform, type InputChannel, type InputMonitor, type RecordingSession } from './recording';
 import { WebAudioEngine } from './audio';
 import './App.css';
 
@@ -84,8 +84,12 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState('');
-  const [echoCancellation, setEchoCancellation] = useState(true);
-  const [inputGain, setInputGain] = useState(1);
+  const [inputChannel, setInputChannel] = useState<InputChannel>('stereo');
+  const [echoCancellation, setEchoCancellation] = useState(false);
+  const [inputMonitor, setInputMonitor] = useState<InputMonitor | null>(null);
+  const [monitorStarting, setMonitorStarting] = useState(false);
+  const [monitorLevels, setMonitorLevels] = useState({ left: -60, right: -60 });
+  const [settingsError, setSettingsError] = useState('');
   const [inputDb, setInputDb] = useState(-60);
   const [trackLevels, setTrackLevels] = useState<Record<string, number>>({});
   const [livePeaks, setLivePeaks] = useState<number[]>([]);
@@ -93,6 +97,8 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const [takeProgress, setTakeProgress] = useState(0);
   const [error, setError] = useState('');
   const recordingRef = useRef<RecordingSession | null>(null);
+  const inputMonitorRef = useRef<InputMonitor | null>(null);
+  const monitorRequestRef = useRef(0);
   const recordingStartingRef = useRef(false);
   const mountedRef = useRef(true);
   const audioEngineRef = useRef<WebAudioEngine | null>(null);
@@ -119,6 +125,8 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     mountedRef.current = false;
     const session = recordingRef.current;
     if (session) void session.dispose();
+    monitorRequestRef.current += 1;
+    if (inputMonitorRef.current) void inputMonitorRef.current.dispose();
     if (playbackTimerRef.current !== null) window.clearInterval(playbackTimerRef.current);
     transportResolveRef.current?.(false);
     const engine = audioEngineRef.current;
@@ -187,8 +195,15 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   }, [mix]);
 
   useEffect(() => {
-    recordingRef.current?.setInputGain(inputGain);
-  }, [inputGain]);
+    if (!inputMonitor) return;
+    const timer = window.setInterval(() => {
+      setMonitorLevels({
+        left: amplitudeToDb(readRms(inputMonitor.left)),
+        right: amplitudeToDb(readRms(inputMonitor.right)),
+      });
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [inputMonitor]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -326,13 +341,57 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     void beginTransport().catch(() => setError('音声エンジンを開始できませんでした。ブラウザーの音声設定を確認してください。'));
   }
 
+  async function refreshDevices() {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) throw new Error();
+      const inputs = await navigator.mediaDevices.enumerateDevices();
+      if (mountedRef.current) setDevices(inputs.filter((device) => device.kind === 'audioinput' && device.deviceId !== 'default'));
+    } catch {
+      if (mountedRef.current) setSettingsError('入力デバイスの一覧を取得できませんでした。ブラウザーのマイク設定を確認してください。');
+    }
+  }
+
+  function stopInputMonitor() {
+    monitorRequestRef.current += 1;
+    const monitor = inputMonitorRef.current;
+    inputMonitorRef.current = null;
+    setInputMonitor(null);
+    setMonitorStarting(false);
+    setMonitorLevels({ left: -60, right: -60 });
+    if (monitor) void monitor.dispose();
+  }
+
+  function closeSettings() {
+    stopInputMonitor();
+    setSettingsOpen(false);
+  }
+
   async function openSettings() {
     setSettingsOpen(true);
+    setSettingsError('');
+    await refreshDevices();
+  }
+
+  async function checkInput() {
+    stopInputMonitor();
+    const request = monitorRequestRef.current;
+    setMonitorStarting(true);
+    setSettingsError('');
     try {
-      const inputs = await navigator.mediaDevices?.enumerateDevices();
-      setDevices(inputs?.filter((device) => device.kind === 'audioinput') ?? []);
-    } catch {
-      setDevices([]);
+      const monitor = await createInputMonitor(deviceId, echoCancellation);
+      if (!mountedRef.current || request !== monitorRequestRef.current) {
+        await monitor.dispose();
+        return;
+      }
+      inputMonitorRef.current = monitor;
+      setInputMonitor(monitor);
+      await refreshDevices();
+    } catch (reason) {
+      if (mountedRef.current && request === monitorRequestRef.current) {
+        setSettingsError(reason instanceof Error ? `入力を接続できませんでした: ${reason.message}` : '入力を接続できませんでした。マイクの許可と接続を確認してください。');
+      }
+    } finally {
+      if (mountedRef.current && request === monitorRequestRef.current) setMonitorStarting(false);
     }
   }
 
@@ -343,7 +402,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     setError('');
     let session: RecordingSession | null = null;
     try {
-      session = await createRecordingSession(deviceId, echoCancellation, inputGain);
+      session = await createRecordingSession(deviceId, echoCancellation, inputChannel);
       if (!mountedRef.current) {
         await session.dispose();
         return;
@@ -544,10 +603,10 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         </aside>
       </div>
 
-      {settingsOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><section className="recording-modal" role="dialog" aria-modal="true" aria-labelledby="recording-settings-title" onKeyDown={(event) => {
-        if (event.key === 'Escape') setSettingsOpen(false);
+      {settingsOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeSettings(); }}><section className="recording-modal" role="dialog" aria-modal="true" aria-labelledby="recording-settings-title" onKeyDown={(event) => {
+        if (event.key === 'Escape') closeSettings();
         if (event.key === 'Tab') {
-          const focusable = event.currentTarget.querySelectorAll<HTMLElement>('button, input, select');
+          const focusable = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)');
           const first = focusable[0];
           const last = focusable[focusable.length - 1];
           if (event.shiftKey && document.activeElement === first) {
@@ -559,12 +618,15 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
           }
         }
       }}>
-        <div className="modal-heading"><div><p className="eyebrow">INPUT SETTINGS</p><h2 id="recording-settings-title">録音設定</h2></div><button ref={settingsCloseRef} type="button" aria-label="設定を閉じる" onClick={() => setSettingsOpen(false)}>×</button></div>
-        <label>入力デバイス<select aria-label="入力デバイス" value={deviceId} onChange={(event) => setDeviceId(event.currentTarget.value)}><option value="">システム既定のマイク</option>{devices.map((device) => <option value={device.deviceId} key={device.deviceId}>{device.label || `オーディオ入力 ${device.deviceId.slice(0, 6)}`}</option>)}</select></label>
-        <label className="input-gain-setting">入力Gain <output>{inputGain.toFixed(2)}×</output><input aria-label="入力Gain" type="range" min="0" max="2" step="0.05" value={inputGain} onChange={(event) => setInputGain(Number(event.currentTarget.value))} /></label>
-        <label className="checkbox-setting"><input type="checkbox" checked={echoCancellation} onChange={(event) => setEchoCancellation(event.currentTarget.checked)} /> エコーキャンセル・ノイズ抑制</label>
-        <p className="modal-note">録音開始時にブラウザーからマイク使用許可を求めます。入力音声はこの端末内で録音します。</p>
-        <button type="button" className="modal-done" onClick={() => setSettingsOpen(false)}>完了</button>
+        <div className="modal-heading"><div><p className="eyebrow">INPUT SETTINGS</p><h2 id="recording-settings-title">録音設定</h2></div><button ref={settingsCloseRef} type="button" aria-label="設定を閉じる" onClick={closeSettings}>×</button></div>
+        <label>入力デバイス<select aria-label="入力デバイス" disabled={recording || recordingStarting} value={deviceId} onChange={(event) => { stopInputMonitor(); setSettingsError(''); setDeviceId(event.currentTarget.value); }}><option value="">システム既定の入力</option>{deviceId && !devices.some((device) => device.deviceId === deviceId) && <option value={deviceId}>選択した入力（未接続または未確認）</option>}{devices.map((device, index) => <option value={device.deviceId} key={device.deviceId || index}>{device.label || `オーディオ入力 ${index + 1}（許可後に名前を表示）`}</option>)}</select></label>
+        <label>録音チャンネル<select aria-label="録音チャンネル" disabled={recording || recordingStarting} value={inputChannel} onChange={(event) => setInputChannel(event.currentTarget.value as InputChannel)}><option value="stereo">ステレオ（L + R）</option><option value="left">L（入力1）</option><option value="right" disabled={inputMonitor?.channelCount !== undefined && inputMonitor.channelCount < 2}>R（入力2）</option></select></label>
+        <label className="checkbox-setting"><input type="checkbox" disabled={recording || recordingStarting} checked={echoCancellation} onChange={(event) => { stopInputMonitor(); setEchoCancellation(event.currentTarget.checked); }} /> エコーキャンセル・ノイズ抑制</label>
+        <button type="button" className="settings-button" disabled={recording || recordingStarting || monitorStarting} onClick={() => void checkInput()}>{monitorStarting ? '接続中…' : '入力を接続・確認'}</button>
+        {recording || recordingStarting ? <p className="modal-note">録音中は入力設定を変更できません。</p> : <p className="modal-note">接続時にマイクの使用許可を求めます。許可後に機器名が表示されます。デバイスや設定を変更した場合は再接続してください。音声はこの端末内で処理します。</p>}
+        {inputMonitor && <div className="input-monitor"><p role="status">接続中: {inputMonitor.label || '入力デバイス'}（{inputMonitor.channelCount === undefined ? 'チャンネル数を確認できません' : `${inputMonitor.channelCount}チャンネル`}）</p>{(['left', 'right'] as const).map((channel) => <div className="input-monitor-row" key={channel}><span>{channel === 'left' ? 'L' : 'R'}</span><meter aria-label={`${channel === 'left' ? 'L' : 'R'} 入力レベル`} min={-60} max={0} value={monitorLevels[channel]} /><span>{monitorLevels[channel]} dB</span></div>)}{inputMonitor.channelCount !== undefined && inputMonitor.channelCount < 2 && <p>モノラル入力ではRを選択できません。Lまたはステレオを選択してください。</p>}</div>}
+        {settingsError && <p className="error-message" role="alert">{settingsError}</p>}
+        <button type="button" className="modal-done" onClick={closeSettings}>完了</button>
       </section></div>}
     </div>
   );

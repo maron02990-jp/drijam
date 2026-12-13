@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, clampInputGain, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseBeatTime, rebaseTransportTimes, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
+import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseBeatTime, rebaseTransportTimes, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
 
 describe('practice session state', () => {
   it('starts at 120 BPM and changes by the requested amount', () => {
@@ -79,9 +79,6 @@ describe('practice session state', () => {
     expect(chordFrequencies('Am7')).toHaveLength(4);
     expect(chordFrequencies('G7')).toHaveLength(4);
     expect(chordFrequencies('not-a-chord')).toEqual([]);
-    expect(clampInputGain(-1)).toBe(0);
-    expect(clampInputGain(0.75)).toBe(0.75);
-    expect(clampInputGain(3)).toBe(2);
   });
 
   it('numbers takes and renames a take without accepting a blank name', () => {
