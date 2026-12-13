@@ -8,7 +8,7 @@ Vite の `base` は `./` です。ビルド成果物は相対パスでアセッ�
 
 ## 画面構成
 
-現在の画面はDAW風のダークテーマです。トランスポートバー、Keyに応じて移調・度数表示するPlaying/BGMのコードトラック、YourPlay録音トラック、Take一覧、右側AIチャットを配置します。狭い画面ではチャットをメイン領域の下に並べます。BGM自体は音源未接続で再生カーソルのみを表示します。
+現在の画面はDAW風のダークテーマです。トランスポートバー、Keyに応じて移調・度数表示するBGMコードトラック、YourPlay録音トラック、Take一覧、右側AIチャットを配置します。BGMとYourPlayは左のチャンネルストリップにミキサーを持つ共通レイアウトです。狭い画面ではチャットをメイン領域の下に並べます。BGM自体は音源未接続で再生カーソルのみを表示します。
 
 画面遷移はありません。`App` がBPMと再生状態を保持し、`Studio` が録音・入力設定・ミキサー・Take状態を保持します。再生中はBPM間隔で位置を更新し、ループ設定に従います。位置とコード計算は `session.ts` の純粋関数で行います。
 
@@ -20,9 +20,9 @@ Vite の `base` は `./` です。ビルド成果物は相対パスでアセッ�
 - ループ、カウントイン、メトロノーム: `Studio` 内のUI状態でON/OFFを表示します。音声処理には接続されていません。
 - `position`: `Studio` 内の現在の小節・拍です。再生中にBPMに応じて進み、4小節の末尾から先頭に戻ります。停止時は先頭に戻ります。
 - `key`: `Studio` の選択状態です。`getProgression` が固定されたコード進行パターンを選択Keyへ移調し、度数を計算します。
-- 録音セッション: `recording.ts` がマイクストリーム、GainNode、AnalyserNode、MediaRecorderの生成と破棄を担当します。録音Blobと波形サンプルはReact state/refsで一時保持され、ページ終了後は保存されません。
+- 録音セッション: `recording.ts` がマイクストリーム、AnalyserNode、MediaRecorderの生成と破棄を担当します。入力Gainはアプリで処理せず、録音Blobと波形サンプルはReact state/refsで一時保持され、ページ終了後は保存されません。
 - `takes`: `Studio` 内のTake名、Blob URL、波形サンプル、時間です。Blob URLは画面破棄時に解放し、Take全体をHTMLAudioElement経由で再生します。
-- `mix`: BGM/YourPlayの音量、Solo、Mute状態です。Take再生にはGainNodeで反映されます。YourPlay入力GainはMediaStreamのGainNodeに適用されます。BGM音源がないためBGMのdBは再生状態・フェーダーによる推定表示です。
+- `mix`: BGM/YourPlayの音量、Solo、Mute状態です。左側チャンネルストリップに表示されます。YourPlayのTake再生にはGainNodeで反映されます。録音入力Gainはオーディオインターフェース側で扱います。BGM音源がないためBGMのdBは再生状態・フェーダーによる推定表示です。
 
 状態はメモリ上だけに保持され、リロード後の復元、永続化、共有は行いません。`isPlaying` はUI上の状態であり、音声やメトロノームを再生する機能はありません。
 

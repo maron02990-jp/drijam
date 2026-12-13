@@ -80,7 +80,6 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [deviceId, setDeviceId] = useState('');
-  const [inputGain, setInputGain] = useState(1);
   const [echoCancellation, setEchoCancellation] = useState(true);
   const [inputDb, setInputDb] = useState(-60);
   const [outputDb, setOutputDb] = useState(-60);
@@ -199,7 +198,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     setError('');
     let session: RecordingSession | null = null;
     try {
-      session = await createRecordingSession(deviceId, inputGain, echoCancellation);
+      session = await createRecordingSession(deviceId, echoCancellation);
       if (!mountedRef.current) {
         await session.dispose();
         return;
@@ -331,25 +330,35 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
           </section>
 
           <section className="timeline" aria-labelledby="timeline-title">
-            <div className="timeline-heading"><div><p className="eyebrow">ARRANGEMENT</p><h2 id="timeline-title">Playing / BGM</h2></div><span className="timeline-meta">4 小節 <span aria-hidden="true">·</span> 4/4</span></div>
+            <div className="timeline-heading"><div><p className="eyebrow">ARRANGEMENT</p><h2 id="timeline-title">BGM</h2></div><span className="timeline-meta">4 小節 <span aria-hidden="true">·</span> 4/4</span></div>
             <div className="timeline-ruler" aria-label={`再生位置: ${position.bar}小節 ${position.beat}拍`}>
               {progression.map(({ chord }, index) => <div className={`bar-ruler${position.bar === index + 1 ? ' current' : ''}`} key={chord}><span>{String(index + 1).padStart(2, '0')}</span><div>{[1, 2, 3, 4].map((beat) => <i className={position.bar === index + 1 && position.beat === beat ? 'active' : ''} key={beat} />)}</div></div>)}
             </div>
-            <div className="track">
-              <div className="track-label"><span className="track-icon" aria-hidden="true">♬</span><span>PLAYING</span></div>
-              <div className="chord-track" aria-label="4小節コード進行">
+            <div className="track-row" aria-label="BGMトラック">
+              <div className="track-channel">
+                <div className="channel-heading"><span className="track-icon" aria-hidden="true">♬</span><strong>BGM</strong></div>
+                <MixerControls id="BGM" mix={mix.bgm} audible={bgmAudible} db={bgmDb} onVolume={(volume) => updateMix('bgm', { volume })} onToggle={(mode) => toggleMix('bgm', mode)} />
+              </div>
+              <div className="track-content">
+                <div className="chord-track" aria-label="4小節コード進行">
                 {progression.map(({ chord, degree }, index) => <div className={`chord-clip${position.bar === index + 1 ? ' current' : ''}`} key={chord} aria-current={position.bar === index + 1 ? 'step' : undefined}><span className="clip-bar">{String(index + 1).padStart(2, '0')}</span><strong>{chord}</strong><span className="degree">{degree}</span><div className="clip-beats">{[1, 2, 3, 4].map((beat) => <i className={position.bar === index + 1 && position.beat === beat ? 'active' : ''} key={beat} />)}</div></div>)}
+                </div>
+                <span className="source-note">音源未接続 · 再生状態に基づく推定値</span>
               </div>
             </div>
             <div className="timeline-playhead" aria-hidden="true"><span style={{ left: `${((position.bar - 1) * 4 + position.beat - 1) / 16 * 100}%` }} /></div>
-            <div className="track-mixer"><MixerControls id="BGM" mix={mix.bgm} audible={bgmAudible} db={bgmDb} onVolume={(volume) => updateMix('bgm', { volume })} onToggle={(mode) => toggleMix('bgm', mode)} /><span className="source-note">音源未接続 · 再生状態に基づく推定値</span></div>
             <p className="timeline-position" aria-live="polite">小節 <strong>{String(position.bar).padStart(2, '0')}</strong> <span>·</span> 拍 <strong>{position.beat}</strong><span className="position-note">画面表示のみ・音声は再生されません</span></p>
           </section>
 
           <section className="yourplay" aria-labelledby="yourplay-title">
-            <div className="track-heading"><div className="track-label"><span className="track-icon" aria-hidden="true">♫</span><h2 id="yourplay-title">YourPlay</h2></div><div className="yourplay-actions"><button ref={settingsButtonRef} type="button" className="settings-button" onClick={() => void openSettings()}>⚙ 録音設定</button><span className={`input-status${recording ? ' active' : ''}`}>{recording ? '録音中' : '入力待機'}</span></div></div>
-            <div className="yourplay-wave" aria-label="YourPlay 録音波形"><Waveform peaks={livePeaks} className={recording ? 'live' : ''} /><span className="wave-caption">{recording ? 'LIVE INPUT' : '録音すると波形を表示'}</span></div>
-            <div className="track-mixer yourplay-mixer"><MixerControls id="YourPlay" mix={mix.yourplay} audible={yourPlayAudible} db={recording ? inputDb : activeTakeId ? outputDb : Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix('yourplay', { volume })} onToggle={(mode) => toggleMix('yourplay', mode)} /><label className="gain-control"><span>INPUT GAIN</span><input aria-label="入力Gain" type="range" min="0" max="2" step="0.01" value={inputGain} onChange={(event) => { const value = Number(event.currentTarget.value); setInputGain(value); recordingRef.current?.setGain(value); }} /><output>{inputGain.toFixed(2)}×</output></label></div>
+            <div className="track-row yourplay-row" aria-label="YourPlayトラック">
+              <div className="track-channel">
+                <div className="channel-heading"><span className="track-icon" aria-hidden="true">♫</span><strong id="yourplay-title">YourPlay</strong></div>
+                <div className="channel-actions"><button ref={settingsButtonRef} type="button" className="settings-button" onClick={() => void openSettings()}>⚙ 録音設定</button><span className={`input-status${recording ? ' active' : ''}`}>{recording ? '録音中' : '入力待機'}</span></div>
+                <MixerControls id="YourPlay" mix={mix.yourplay} audible={yourPlayAudible} db={recording ? inputDb : activeTakeId ? outputDb : Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix('yourplay', { volume })} onToggle={(mode) => toggleMix('yourplay', mode)} />
+              </div>
+              <div className="track-content yourplay-wave" aria-label="YourPlay 録音波形"><Waveform peaks={livePeaks} className={recording ? 'live' : ''} /><span className="wave-caption">{recording ? 'LIVE INPUT' : '録音すると波形を表示'}</span></div>
+            </div>
             {error && <p className="error-message" role="alert">{error}</p>}
           </section>
 
@@ -390,7 +399,6 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
       }}>
         <div className="modal-heading"><div><p className="eyebrow">INPUT SETTINGS</p><h2 id="recording-settings-title">録音設定</h2></div><button ref={settingsCloseRef} type="button" aria-label="設定を閉じる" onClick={() => setSettingsOpen(false)}>×</button></div>
         <label>入力デバイス<select aria-label="入力デバイス" value={deviceId} onChange={(event) => setDeviceId(event.currentTarget.value)}><option value="">システム既定のマイク</option>{devices.map((device) => <option value={device.deviceId} key={device.deviceId}>{device.label || `オーディオ入力 ${device.deviceId.slice(0, 6)}`}</option>)}</select></label>
-        <label className="modal-range">入力Gain <span>{inputGain.toFixed(2)}×</span><input aria-label="録音設定Gain" type="range" min="0" max="2" step="0.01" value={inputGain} onChange={(event) => { const value = Number(event.currentTarget.value); setInputGain(value); recordingRef.current?.setGain(value); }} /></label>
         <label className="checkbox-setting"><input type="checkbox" checked={echoCancellation} onChange={(event) => setEchoCancellation(event.currentTarget.checked)} /> エコーキャンセル・ノイズ抑制</label>
         <p className="modal-note">録音開始時にブラウザーからマイク使用許可を求めます。入力音声はこの端末内で録音します。</p>
         <button type="button" className="modal-done" onClick={() => setSettingsOpen(false)}>完了</button>
