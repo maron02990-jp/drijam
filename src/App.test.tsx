@@ -19,6 +19,9 @@ describe('App', () => {
     expect(markup).toContain('BPMを上げる');
     expect(markup).toContain('Web Audio · コード伴奏');
     expect(markup).toContain('aria-label="再生位置: 1小節 1拍"');
+    expect(markup).toContain('aria-label="BGMタイムライン"');
+    expect(markup).toContain('aria-label="入力モニターをONにする"');
+    expect(markup).not.toContain('ARRANGEMENT');
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain('aria-label="BGM レベル"');
     expect(markup).toContain('aria-label="YourPlay レベル"');

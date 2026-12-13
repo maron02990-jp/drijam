@@ -16,7 +16,7 @@ async function openInput(deviceId: string, echoCancellation: boolean): Promise<I
   let context: AudioContext | undefined;
   let stream: MediaStream | undefined;
   try {
-    context = new AudioContext();
+    context = new AudioContext({ latencyHint: 'interactive' });
     await context.resume();
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {

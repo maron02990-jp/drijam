@@ -15,10 +15,23 @@ type ToggleProps = {
 
 type Take = TakeName & {
   url: string;
+  mimeType: string;
   waveform: number[];
   duration: number;
   accompaniment: AccompanimentEvent[];
 };
+
+function audioExtension(mimeType: string): string {
+  if (mimeType.includes('ogg')) return 'ogg';
+  if (mimeType.includes('mp4')) return 'm4a';
+  if (mimeType.includes('wav')) return 'wav';
+  if (mimeType.includes('mpeg')) return 'mp3';
+  return 'webm';
+}
+
+function safeFilename(name: string): string {
+  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'take';
+}
 
 const INITIAL_MIX: Record<string, TrackMix> = {
   bgm: { volume: 0.8, mute: false, solo: false },
@@ -521,6 +534,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         id,
         name: takeName(takesRef.current.length + 1),
         url: URL.createObjectURL(blob),
+        mimeType: blob.type,
         waveform: [...fullPeaksRef.current],
         duration,
         accompaniment,
@@ -621,6 +635,24 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     });
   }
 
+  function deleteTake(take: Take) {
+    if (!window.confirm(`「${take.name}」を削除しますか？この操作は取り消せません。`)) return;
+    if (activeTakeId === take.id || takeStarting) stopTake();
+    URL.revokeObjectURL(take.url);
+    setTakes((current) => current.filter((item) => item.id !== take.id));
+    takesRef.current = takesRef.current.filter((item) => item.id !== take.id);
+    setMix((current) => {
+      const next = { ...current };
+      delete next[`take:${take.id}`];
+      return next;
+    });
+    setTakeNameDrafts((current) => {
+      const next = { ...current };
+      delete next[take.id];
+      return next;
+    });
+  }
+
   function updateMix(trackId: string, update: Partial<TrackMix>) {
     setMix((current) => ({ ...current, [trackId]: { ...current[trackId], ...update } }));
   }
@@ -665,8 +697,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
             </div>
           </section>
 
-          <section className="timeline" aria-labelledby="timeline-title">
-            <div className="timeline-heading"><div><p className="eyebrow">ARRANGEMENT</p><h2 id="timeline-title">BGM</h2></div><span className="timeline-meta">4 小節 <span aria-hidden="true">·</span> 4/4</span></div>
+          <section className="timeline" aria-label="BGMタイムライン">
             <div className="timeline-ruler" aria-label={`再生位置: ${position.bar}小節 ${position.beat}拍`}>
               {progression.map(({ chord }, index) => <div className={`bar-ruler${position.bar === index + 1 ? ' current' : ''}`} key={chord}><span>{String(index + 1).padStart(2, '0')}</span><div>{[1, 2, 3, 4].map((beat) => <i className={position.bar === index + 1 && position.beat === beat ? 'active' : ''} key={beat} />)}</div></div>)}
             </div>
@@ -690,9 +721,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
             <div className="track-row yourplay-row" aria-label="YourPlayトラック">
               <div className="track-channel">
                 <div className="channel-heading"><span className="track-icon" aria-hidden="true">♫</span><strong id="yourplay-title">YourPlay</strong></div>
-                <div className="channel-actions"><button ref={settingsButtonRef} type="button" className="settings-button" onClick={() => void openSettings()}>⚙ 録音設定</button><span className={`input-status${recording ? ' active' : ''}`}>{recording ? '録音中' : '入力待機'}</span></div>
-                <button type="button" className="settings-button" aria-pressed={monitoring} disabled={monitorPending || recordingStarting} onClick={() => void toggleMonitoring()}>{monitorPending ? '接続中…' : monitoring ? '入力モニター ON' : '入力モニター OFF'}</button>
-                <span className="input-status">モニターはヘッドホンを使用</span>
+                <div className="channel-actions"><div className="channel-buttons"><button ref={settingsButtonRef} type="button" className="settings-button" onClick={() => void openSettings()}>⚙ 録音設定</button><button type="button" className={`settings-button monitor-toggle${monitoring ? ' selected' : ''}`} aria-label={monitorPending ? '入力モニター接続中' : `入力モニターを${monitoring ? 'OFF' : 'ON'}にする`} title="入力モニター（ヘッドホン推奨）" aria-pressed={monitoring} disabled={monitorPending || recordingStarting} onClick={() => void toggleMonitoring()}>{monitorPending ? '…' : <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13v-2a9 9 0 0 1 18 0v2M3 13v4a2 2 0 0 0 2 2h2v-8H5a2 2 0 0 0-2 2Zm18 0v4a2 2 0 0 1-2 2h-2v-8h2a2 2 0 0 1 2 2Z" /></svg>}</button></div><span className={`input-status${recording ? ' active' : ''}`}>{recording ? '録音中' : '入力待機'}</span></div>
                 <MixerControls id="YourPlay" mix={mix.yourplay} audible={yourPlayAudible} db={recording || monitoring ? inputDb : activeTakeId ? trackLevels[`take:${activeTakeId}`] ?? Number.NEGATIVE_INFINITY : Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix('yourplay', { volume })} onToggle={(mode) => toggleMix('yourplay', mode)} />
               </div>
               <div className="track-content yourplay-wave" aria-label="YourPlay 録音波形"><Waveform peaks={livePeaks} className={recording ? 'live' : ''} /><span className="wave-caption">{recording ? 'LIVE INPUT' : '録音すると波形を表示'}</span></div>
@@ -708,6 +737,10 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
               <div className="take-wave-position"><Waveform peaks={take.waveform} className="take-waveform" /><i style={{ left: `${takeProgress * 100}%`, opacity: activeTakeId === take.id ? 1 : 0 }} /></div>
               <span className="take-duration">{Math.floor(take.duration / 60)}:{String(Math.floor(take.duration % 60)).padStart(2, '0')}</span>
               <span className="take-playback-note">全長再生</span>
+              <div className="take-actions">
+                <a className="take-action" href={take.url} download={`${safeFilename(take.name)}.${audioExtension(take.mimeType)}`} aria-label={`${take.name}をダウンロード（${audioExtension(take.mimeType)}）`} title={`録音形式でダウンロード（${audioExtension(take.mimeType)}）`}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1v9m-3-3 3 3 3-3M2 11v3h12v-3" /></svg></a>
+                <button type="button" className="take-action" aria-label={`${take.name}を削除`} title="削除" onClick={() => deleteTake(take)}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M2 4h12M6 4V2h4v2m3 0-.7 10H3.7L3 4m3 3v4m4-4v4" /></svg></button>
+              </div>
             </div><div className="take-mixer"><MixerControls id={take.name} mix={mix[`take:${take.id}`] ?? { volume: 0.8, mute: false, solo: false }} audible={playbackPathGain(`take:${take.id}`, 'yourplay', { ...mix, [`take:${take.id}`]: mix[`take:${take.id}`] ?? { volume: 0.8, mute: false, solo: false } }) > 0} db={trackLevels[`take:${take.id}`] ?? Number.NEGATIVE_INFINITY} onVolume={(volume) => updateMix(`take:${take.id}`, { volume })} onToggle={(mode) => toggleMix(`take:${take.id}`, mode)} /></div></div>)}</div>}
           </section>
           <audio ref={audioRef} hidden onEnded={stopTake} />
@@ -740,7 +773,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         <label>録音チャンネル<select aria-label="録音チャンネル" disabled={recording || recordingStarting || monitoring || monitorPending} value={inputChannel} onChange={(event) => setInputChannel(event.currentTarget.value as InputChannel)}><option value="stereo">ステレオ（L + R）</option><option value="left">L（入力1）</option><option value="right" disabled={inputMonitor?.channelCount !== undefined && inputMonitor.channelCount < 2}>R（入力2）</option></select></label>
         <label className="checkbox-setting"><input type="checkbox" disabled={recording || recordingStarting || monitoring || monitorPending} checked={echoCancellation} onChange={(event) => { stopInputMonitor(); setEchoCancellation(event.currentTarget.checked); }} /> エコーキャンセル・ノイズ抑制</label>
         <button type="button" className="settings-button" disabled={recording || recordingStarting || monitoring || monitorPending || monitorStarting} onClick={() => void checkInput()}>{monitorStarting ? '接続中…' : '入力を接続・確認'}</button>
-        {recording || recordingStarting || monitoring || monitorPending ? <p className="modal-note">録音・入力モニター中は入力設定を変更できません。</p> : <p className="modal-note">接続時にマイクの使用許可を求めます。許可後に機器名が表示されます。デバイスや設定を変更した場合は再接続してください。音声はこの端末内で処理します。</p>}
+        {recording || recordingStarting || monitoring || monitorPending ? <p className="modal-note">録音・入力モニター中は入力設定を変更できません。入力モニターは低遅延設定を要求しますが、実際のレイテンシーはブラウザー・OS・入力機器・出力バッファーに依存し、完全には除去できません。可能な場合はエコーキャンセルをOFFにし、ヘッドホンを使用してください。</p> : <p className="modal-note">接続時にマイクの使用許可を求めます。許可後に機器名が表示されます。デバイスや設定を変更した場合は再接続してください。音声はこの端末内で処理します。入力モニターは低遅延設定を要求しますが、実際のレイテンシーはブラウザー・OS・入力機器・出力バッファーに依存し、完全には除去できません。可能な場合はエコーキャンセルをOFFにし、ヘッドホンを使用してください。</p>}
         {inputMonitor && <div className="input-monitor"><p role="status">接続中: {inputMonitor.label || '入力デバイス'}（{inputMonitor.channelCount === undefined ? 'チャンネル数を確認できません' : `${inputMonitor.channelCount}チャンネル`}）</p>{(['left', 'right'] as const).map((channel) => <div className="input-monitor-row" key={channel}><span>{channel === 'left' ? 'L' : 'R'}</span><meter aria-label={`${channel === 'left' ? 'L' : 'R'} 入力レベル`} min={-60} max={0} value={monitorLevels[channel]} /><span>{monitorLevels[channel]} dB</span></div>)}{inputMonitor.channelCount !== undefined && inputMonitor.channelCount < 2 && <p>モノラル入力ではRを選択できません。Lまたはステレオを選択してください。</p>}</div>}
         {settingsError && <p className="error-message" role="alert">{settingsError}</p>}
         <button type="button" className="modal-done" onClick={closeSettings}>完了</button>

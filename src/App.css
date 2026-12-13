@@ -49,10 +49,7 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .mode-toggle.selected span { color: #9ed1ac; }
 .eyebrow { color: #9bc1a9; font-size: .61rem; font-weight: 700; letter-spacing: .12em; }
 .timeline { margin-top: 25px; padding: 5px 3px 0; }
-.timeline-heading { display: flex; align-items: end; justify-content: space-between; padding-bottom: 15px; border-bottom: 1px solid #313a36; }
-.timeline-heading h2, .chat-heading h2 { margin-top: 4px; font-size: 1.08rem; }
-.timeline-meta { color: #a8b2ac; font-size: .72rem; }
-.timeline-meta span { margin: 0 5px; color: #647169; }
+.chat-heading h2 { margin-top: 4px; font-size: 1.08rem; }
 .timeline-ruler { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 18px 0 10px calc(var(--channel-width, 190px) + 8px); }
 .bar-ruler { min-width: 0; padding: 0 8px; border-left: 1px solid #49534d; }
 .bar-ruler:last-child { border-right: 1px solid #49534d; }
@@ -147,9 +144,13 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .source-note { padding: 0 9px 7px; color: #89968e; font-size: .62rem; text-align: right; }
 .yourplay { margin-top: 15px; }
 .channel-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.channel-buttons { display: flex; align-items: center; gap: 4px; }
 .channel-actions .settings-button { padding: 5px 6px; font-size: .6rem; }
 .channel-actions .input-status { font-size: .58rem; white-space: nowrap; }
 .settings-button { padding: 6px 9px; border: 1px solid #48534c; border-radius: 4px; color: #c7d1ca; background: #252d28; font-size: .68rem; }
+.monitor-toggle { display: grid; width: 36px; height: 32px; place-items: center; padding: 0 !important; }
+.monitor-toggle svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.monitor-toggle.selected { border-color: #597866; background: #283a30; }
 .input-status { color: #9ba69f; font-size: .65rem; }
 .input-status.active { color: #e48d7c; }
 .yourplay-wave { min-height: 145px; padding: 12px 10px; background: repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 1px), #28312c calc(25% - 1px), #28312c 25%); }
@@ -164,7 +165,7 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .takes-heading h2 { font-size: .9rem; }
 .takes-heading > span { color: #98a49d; font-size: .65rem; }
 .empty-takes { padding: 16px 3px; color: #89968e; font-size: .72rem; }
-.take-row { display: grid; grid-template-columns: 30px minmax(70px, 120px) minmax(80px, 1fr) 34px auto; align-items: center; gap: 9px; min-height: 52px; border-bottom: 1px solid #2c3530; }
+.take-row { display: grid; grid-template-columns: 30px minmax(70px, 120px) minmax(80px, 1fr) 34px auto auto; align-items: center; gap: 9px; min-height: 52px; border-bottom: 1px solid #2c3530; }
 .take-entry { padding: 2px 0 7px; border-bottom: 1px solid #2c3530; }
 .take-entry .take-row { border-bottom: 0; }
 .take-wave-position { position: relative; min-width: 0; }
@@ -177,6 +178,10 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
 .take-waveform i { background: #759b80; }
 .take-duration { color: #aab6ad; font-size: .62rem; font-variant-numeric: tabular-nums; }
 .take-playback-note { color: #7f8c83; font-size: .57rem; }
+.take-actions { display: flex; align-items: center; gap: 5px; }
+.take-action { display: grid; width: 28px; height: 28px; place-items: center; padding: 5px; border: 1px solid #48534c; border-radius: 4px; color: #c7d1ca; background: #252d28; }
+.take-action svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.4; }
+.take-action:hover { border-color: #73877a; color: #e5eee7; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; background: #070a09b8; }
 .recording-modal { width: min(100%, 420px); padding: 20px; border: 1px solid #4a5750; border-radius: 9px; color: #e7ece9; background: #1b231f; box-shadow: 0 18px 50px #0008; }
 .modal-heading { display: flex; align-items: start; justify-content: space-between; margin-bottom: 20px; }
@@ -198,6 +203,6 @@ h1 { font-size: 1.1rem; line-height: 1.1; }
   .channel-heading .track-icon { width: 19px; height: 19px; }
   .channel-actions { align-items: flex-start; flex-direction: column; }
   .yourplay-wave { min-height: 125px; }
-  .take-row { grid-template-columns: 28px minmax(62px, 90px) minmax(55px, 1fr) 30px; gap: 5px; }
+  .take-row { grid-template-columns: 28px minmax(62px, 90px) minmax(55px, 1fr) 30px auto auto; gap: 5px; }
   .take-playback-note { display: none; }
 }

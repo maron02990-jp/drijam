@@ -37,9 +37,10 @@ describe('recording signal analysis', () => {
         createGain: vi.fn(() => monitorGain),
         createMediaStreamDestination: vi.fn(() => destination),
       };
+      const contextOptions: AudioContextOptions[] = [];
       const getUserMedia = vi.fn().mockResolvedValue(stream);
       vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
-      vi.stubGlobal('AudioContext', class { constructor() { return context; } });
+      vi.stubGlobal('AudioContext', class { constructor(options?: AudioContextOptions) { contextOptions.push(options ?? {}); return context; } });
       const recorderStop = vi.fn();
       vi.stubGlobal('MediaRecorder', class {
         mimeType = 'audio/webm';
@@ -48,12 +49,13 @@ describe('recording signal analysis', () => {
         start() { this.state = 'recording'; }
         stop() { this.state = 'inactive'; recorderStop(); }
       });
-      return { context, destination, getUserMedia, source, splitter, analysers, track, recorderStop, monitorGain };
+      return { context, contextOptions, destination, getUserMedia, source, splitter, analysers, track, recorderStop, monitorGain };
     }
 
     it('requests the selected stereo input and routes the right channel into the recording', async () => {
-      const { context, getUserMedia, source, splitter, analysers, destination, track } = mockAudio();
+      const { context, contextOptions, getUserMedia, source, splitter, analysers, destination, track } = mockAudio();
       const session = await createRecordingSession('interface', false, 'right');
+      expect(contextOptions).toEqual([{ latencyHint: 'interactive' }]);
       expect(getUserMedia).toHaveBeenCalledWith({ audio: {
         deviceId: { exact: 'interface' }, channelCount: { ideal: 2 },
         echoCancellation: false, noiseSuppression: false, autoGainControl: false,
