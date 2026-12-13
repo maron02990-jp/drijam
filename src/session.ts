@@ -1,6 +1,79 @@
 export const MIN_BPM = 40;
 export const MAX_BPM = 240;
 export const INITIAL_BPM = 120;
+export const BARS_PER_LOOP = 4;
+export const BEATS_PER_BAR = 4;
+export const KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+
+const ROOT_SEMITONES: Record<string, number> = {
+  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, Fb: 4, 'E#': 5, F: 5,
+  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11,
+};
+const SHARP_KEYS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const FLAT_SIGNATURES = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb']);
+const MAJOR_DEGREES: Record<number, string> = { 0: 'I', 2: 'II', 4: 'III', 5: 'IV', 7: 'V', 9: 'VI', 11: 'VII' };
+const PROGRESSION = [
+  { semitones: 0, suffix: 'maj7' },
+  { semitones: 9, suffix: 'm7' },
+  { semitones: 2, suffix: 'm7' },
+  { semitones: 7, suffix: '7' },
+];
+
+export type Position = {
+  bar: number;
+  beat: number;
+};
+
+export type TrackMix = {
+  volume: number;
+  mute: boolean;
+  solo: boolean;
+};
+
+export type TakeName = {
+  id: string;
+  name: string;
+};
+
+export function getProgression(key: string): Array<{ chord: string; degree: string }> {
+  const tonic = ROOT_SEMITONES[key] ?? 0;
+  const spellings = FLAT_SIGNATURES.has(key) ? FLAT_KEYS : SHARP_KEYS;
+  return PROGRESSION.map(({ semitones, suffix }) => {
+    const root = spellings[(tonic + semitones) % 12];
+    const degree = MAJOR_DEGREES[semitones] ?? '?';
+    const quality = suffix === 'm7' ? degree.toLowerCase() : degree;
+    return {
+      chord: `${root}${suffix}`,
+      degree: `${quality}${suffix === 'maj7' ? 'maj7' : suffix === '7' ? '7' : suffix === 'm7' ? '7' : ''}`,
+    };
+  });
+}
+
+export function isTrackAudible(trackId: string, tracks: Record<string, TrackMix>): boolean {
+  const track = tracks[trackId];
+  if (!track || track.mute) return false;
+  const hasSolo = Object.values(tracks).some(({ solo }) => solo);
+  return !hasSolo || track.solo;
+}
+
+export function volumeToDb(volume: number): number {
+  return volume <= 0 ? Number.NEGATIVE_INFINITY : Math.round(20 * Math.log10(Math.min(volume, 1)));
+}
+
+export function amplitudeToDb(amplitude: number): number {
+  return amplitude <= 0 ? -60 : Math.max(-60, Math.min(0, Math.round(20 * Math.log10(amplitude))));
+}
+
+export function takeName(number: number): string {
+  return `Take ${number}`;
+}
+
+export function renameTake<T extends TakeName>(takes: T[], id: string, name: string): T[] {
+  const trimmed = name.trim();
+  if (!trimmed) return takes;
+  return takes.map((take) => take.id === id ? { ...take, name: trimmed } : take);
+}
 
 export function changeBpm(bpm: number, amount: number): number {
   return Math.min(MAX_BPM, Math.max(MIN_BPM, bpm + amount));
@@ -8,4 +81,15 @@ export function changeBpm(bpm: number, amount: number): number {
 
 export function togglePlaying(isPlaying: boolean): boolean {
   return !isPlaying;
+}
+
+export function advancePosition(position: Position): Position {
+  if (position.beat < BEATS_PER_BAR) {
+    return { ...position, beat: position.beat + 1 };
+  }
+
+  return {
+    bar: position.bar === BARS_PER_LOOP ? 1 : position.bar + 1,
+    beat: 1,
+  };
 }
