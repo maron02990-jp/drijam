@@ -88,6 +88,32 @@ export class WebAudioEngine {
     this.trackVoice(trackId, oscillator, envelope, when);
   }
 
+  retimeChord(trackId: string, startsAt: number, endsAt: number): void {
+    const voices = this.scheduledVoices.get(trackId);
+    if (!voices) return;
+    const now = this.context.currentTime;
+    const end = Math.max(now + 0.025, endsAt);
+    for (const voice of voices) {
+      if (Math.abs(voice.startsAt - startsAt) > 0.001) continue;
+      try {
+        if (startsAt > now) {
+          voice.envelope.gain.cancelScheduledValues(startsAt);
+          voice.envelope.gain.setValueAtTime(0.0001, startsAt);
+          voice.envelope.gain.linearRampToValueAtTime(0.07, startsAt + 0.025);
+        } else {
+          voice.envelope.gain.cancelAndHoldAtTime(now);
+          voice.envelope.gain.setValueAtTime(0.07, now);
+        }
+        const releaseAt = Math.max(now, end - 0.025);
+        voice.envelope.gain.setValueAtTime(0.07, releaseAt);
+        voice.envelope.gain.linearRampToValueAtTime(0.0001, end);
+        voice.oscillator.stop(end);
+      } catch {
+        continue;
+      }
+    }
+  }
+
   stopTrack(trackId: string): void {
     const voices = this.scheduledVoices.get(trackId);
     if (!voices) return;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, getProgression, INITIAL_BPM, isTrackAudible, KEYS,
-  MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, renameTake, takeName, togglePlaying, volumeToDb, type Position, type TakeName, type TrackMix,
+  MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseTransportTimes, renameTake, takeName, togglePlaying, volumeToDb, type Position, type TakeName, type TrackMix,
 } from './session';
 import { createRecordingSession, readRms, sampleWaveform, type RecordingSession } from './recording';
 import { WebAudioEngine } from './audio';
@@ -228,6 +228,9 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
     let displayBeat = 0;
     let scheduledAt = startAt;
     let displayAt = startAt;
+    let lastScheduledAt: number | null = null;
+    let lastDisplayAt: number | null = null;
+    let lastBpm = bpm;
     let settled = false;
     setPosition({ bar: 1, beat: 1 });
     setLoopIteration(0);
@@ -248,6 +251,16 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
         const now = engine!.context.currentTime;
         const options = transportOptionsRef.current;
         const duration = beatDurationSeconds(options.bpm);
+        if (options.bpm !== lastBpm) {
+          const hasPendingDisplayBeat = scheduledBeat > displayBeat;
+          const rebased = rebaseTransportTimes(lastScheduledAt, lastDisplayAt, hasPendingDisplayBeat, options.bpm, now);
+          scheduledAt = rebased.scheduledAt;
+          displayAt = rebased.displayAt;
+          if (lastScheduledAt !== null) {
+            engine!.retimeChord('bgm', lastScheduledAt, hasPendingDisplayBeat ? lastScheduledAt + duration : scheduledAt);
+          }
+          lastBpm = options.bpm;
+        }
         while (scheduledAt < now + 0.12) {
           const inCountIn = scheduledBeat < countInBeats;
           const mainBeat = scheduledBeat - countInBeats;
@@ -259,6 +272,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
             const chord = getProgression(options.key)[positionAtEvent.bar - 1]?.chord;
             if (chord) engine!.scheduleChord('bgm', chordFrequencies(chord), scheduledAt, duration);
           }
+          lastScheduledAt = scheduledAt;
           scheduledBeat += 1;
           scheduledAt += duration;
         }
@@ -285,6 +299,7 @@ export function Studio({ bpm, isPlaying, onBpmChange, onTogglePlaying }: StudioP
             setLoopIteration(Math.floor(mainBeat / 16));
             finish(true);
           }
+          lastDisplayAt = displayAt;
           displayBeat += 1;
           displayAt += beatDurationSeconds(options.bpm);
         }

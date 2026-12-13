@@ -36,7 +36,7 @@ Vite の `base` は `./` です。ビルド成果物は相対パスでアセッ�
 - `advancePosition(position)`: 4/4の拍と4小節の位置を進め、末尾で先頭に戻す
 - `getProgression(key)`: 固定コード進行を選択Keyへ移調しローマ数字度数を付与
 - `isTrackAudible(trackId, tracks)`: Solo/Mute状態からチャンネル可聴状態を計算
-- `beatDurationSeconds(bpm)`、`positionAtBeat(beatIndex)`: 拍間隔と4小節内の再生位置を計算
+- `beatDurationSeconds(bpm)`、`positionAtBeat(beatIndex)`、`rebaseTransportTimes(...)`: 拍間隔、4小節内の位置、BPM変更後の音声／表示の次拍時刻を計算
 - `chordFrequencies(chord)`: 対応する7thコード名を4音の周波数へ変換
 - `trackGain(trackId, tracks)`、`playbackPathGain(trackId, parentId, tracks)`: チャンネルおよびYourPlay/Take経路のミキサーゲインを計算
 - `volumeToDb(volume)`、`amplitudeToDb(amplitude)`: フェーダー値と音声振幅をdB値に変換

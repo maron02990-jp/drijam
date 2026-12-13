@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, clampInputGain, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
+import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, clampInputGain, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, rebaseBeatTime, rebaseTransportTimes, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
 
 describe('practice session state', () => {
   it('starts at 120 BPM and changes by the requested amount', () => {
@@ -27,6 +27,10 @@ describe('practice session state', () => {
     expect(beatDurationSeconds(120)).toBe(0.5);
     expect(positionAtBeat(15)).toEqual({ bar: 4, beat: 4 });
     expect(positionAtBeat(16)).toEqual({ bar: 1, beat: 1 });
+    expect(rebaseBeatTime(null, 120, 10)).toBe(10.05);
+    expect(rebaseBeatTime(10, 240, 10.1)).toBe(10.25);
+    expect(rebaseBeatTime(10, 40, 10.1)).toBe(11.5);
+    expect(rebaseTransportTimes(10.1, 10, true, 120, 10.05)).toEqual({ scheduledAt: 10.6, displayAt: 10.1 });
   });
 
   it('transposes chord names and Roman numeral degrees with the selected key', () => {

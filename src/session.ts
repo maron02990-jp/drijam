@@ -75,6 +75,27 @@ export function beatDurationSeconds(bpm: number): number {
   return 60 / Math.max(MIN_BPM, Math.min(MAX_BPM, bpm));
 }
 
+export function rebaseBeatTime(previousBeatTime: number | null, bpm: number, now: number): number {
+  return previousBeatTime === null
+    ? now + 0.05
+    : Math.max(now + 0.005, previousBeatTime + beatDurationSeconds(bpm));
+}
+
+export function rebaseTransportTimes(
+  lastScheduledAt: number | null,
+  lastDisplayAt: number | null,
+  hasPendingDisplayBeat: boolean,
+  bpm: number,
+  now: number,
+): { scheduledAt: number; displayAt: number } {
+  return {
+    scheduledAt: rebaseBeatTime(lastScheduledAt, bpm, now),
+    displayAt: hasPendingDisplayBeat && lastScheduledAt !== null
+      ? lastScheduledAt
+      : rebaseBeatTime(lastDisplayAt, bpm, now),
+  };
+}
+
 export function clampInputGain(value: number): number {
   return Math.max(0, Math.min(2, value));
 }
