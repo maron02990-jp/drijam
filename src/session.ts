@@ -36,6 +36,20 @@ export type TakeName = {
   name: string;
 };
 
+export type AccompanimentEvent = {
+  start: number;
+  duration: number;
+  frequencies: number[];
+};
+
+export function clipAccompaniment(events: AccompanimentEvent[], start: number, end: number): AccompanimentEvent[] {
+  return events.flatMap((event) => {
+    const from = Math.max(start, event.start);
+    const to = Math.min(end, event.start + event.duration);
+    return to > from ? [{ start: from - start, duration: to - from, frequencies: event.frequencies }] : [];
+  });
+}
+
 export function getProgression(key: string): Array<{ chord: string; degree: string }> {
   const tonic = ROOT_SEMITONES[key] ?? 0;
   const spellings = FLAT_SIGNATURES.has(key) ? FLAT_KEYS : SHARP_KEYS;
@@ -55,6 +69,60 @@ export function isTrackAudible(trackId: string, tracks: Record<string, TrackMix>
   if (!track || track.mute) return false;
   const hasSolo = Object.values(tracks).some(({ solo }) => solo);
   return !hasSolo || track.solo;
+}
+
+export function trackGain(trackId: string, tracks: Record<string, TrackMix>): number {
+  const track = tracks[trackId];
+  return track && isTrackAudible(trackId, tracks) ? Math.max(0, Math.min(1, track.volume)) : 0;
+}
+
+export function playbackPathGain(trackId: string, parentId: string, tracks: Record<string, TrackMix>): number {
+  const track = tracks[trackId];
+  const parent = tracks[parentId];
+  if (!track || !parent || track.mute || parent.mute) return 0;
+  const hasSolo = Object.values(tracks).some(({ solo }) => solo);
+  if (hasSolo && !track.solo && !parent.solo) return 0;
+  return Math.max(0, Math.min(1, track.volume)) * Math.max(0, Math.min(1, parent.volume));
+}
+
+export function beatDurationSeconds(bpm: number): number {
+  return 60 / Math.max(MIN_BPM, Math.min(MAX_BPM, bpm));
+}
+
+export function rebaseBeatTime(previousBeatTime: number | null, bpm: number, now: number): number {
+  return previousBeatTime === null
+    ? now + 0.05
+    : Math.max(now + 0.005, previousBeatTime + beatDurationSeconds(bpm));
+}
+
+export function rebaseTransportTimes(
+  lastScheduledAt: number | null,
+  lastDisplayAt: number | null,
+  hasPendingDisplayBeat: boolean,
+  bpm: number,
+  now: number,
+): { scheduledAt: number; displayAt: number } {
+  return {
+    scheduledAt: rebaseBeatTime(lastScheduledAt, bpm, now),
+    displayAt: hasPendingDisplayBeat && lastScheduledAt !== null
+      ? lastScheduledAt
+      : rebaseBeatTime(lastDisplayAt, bpm, now),
+  };
+}
+
+export function positionAtBeat(beatIndex: number): Position {
+  const beatsPerLoop = BARS_PER_LOOP * BEATS_PER_BAR;
+  const beat = Math.max(0, Math.floor(beatIndex)) % beatsPerLoop;
+  return { bar: Math.floor(beat / BEATS_PER_BAR) + 1, beat: beat % BEATS_PER_BAR + 1 };
+}
+
+export function chordFrequencies(chord: string): number[] {
+  const match = /^([A-G](?:#|b)?)(maj7|m7|7)$/.exec(chord);
+  if (!match) return [];
+  const root = ROOT_SEMITONES[match[1]];
+  if (root === undefined) return [];
+  const intervals = match[2] === 'maj7' ? [0, 4, 7, 11] : match[2] === 'm7' ? [0, 3, 7, 10] : [0, 4, 7, 10];
+  return intervals.map((interval) => 440 * 2 ** ((48 + root + interval - 69) / 12));
 }
 
 export function volumeToDb(volume: number): number {

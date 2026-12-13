@@ -17,11 +17,15 @@ describe('App', () => {
     expect(markup).toContain('再生</button>');
     expect(markup).toContain('BPMを下げる');
     expect(markup).toContain('BPMを上げる');
-    expect(markup).toContain('音声は再生されません');
+    expect(markup).toContain('Web Audio · コード伴奏');
     expect(markup).toContain('aria-label="再生位置: 1小節 1拍"');
+    expect(markup).toContain('aria-label="BGMタイムライン"');
+    expect(markup).toContain('aria-label="入力モニターをONにする"');
+    expect(markup).not.toContain('ARRANGEMENT');
     expect(markup).toContain('aria-pressed="true"');
     expect(markup).toContain('aria-label="BGM レベル"');
     expect(markup).toContain('aria-label="YourPlay レベル"');
+    expect(markup).toContain('aria-label="メトロノーム 音量"');
     expect(markup.indexOf('aria-label="BGM ミキサー"')).toBeLessThan(markup.indexOf('aria-label="4小節コード進行"'));
     expect(markup.indexOf('aria-label="YourPlay ミキサー"')).toBeLessThan(markup.indexOf('YourPlay 録音波形'));
     expect(markup).not.toContain('Playing / BGM');
