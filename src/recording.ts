@@ -1,11 +1,14 @@
+import { clampInputGain } from './session';
+
 export type RecordingSession = {
   analyser: AnalyserNode;
   start: () => void;
+  setInputGain: (value: number) => void;
   stop: () => Promise<Blob>;
   dispose: () => Promise<void>;
 };
 
-export async function createRecordingSession(deviceId: string, echoCancellation: boolean): Promise<RecordingSession> {
+export async function createRecordingSession(deviceId: string, echoCancellation: boolean, inputGain = 1): Promise<RecordingSession> {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined' || typeof AudioContext === 'undefined') {
     throw new Error('このブラウザーはマイク録音に対応していません。');
   }
@@ -25,12 +28,15 @@ export async function createRecordingSession(deviceId: string, echoCancellation:
     const context = audioContext;
     const inputStream = stream;
     const source = context.createMediaStreamSource(inputStream);
+    const gain = context.createGain();
     const analyser = context.createAnalyser();
     const destination = context.createMediaStreamDestination();
     const chunks: BlobPart[] = [];
 
+    gain.gain.value = clampInputGain(inputGain);
     analyser.fftSize = 1024;
-    source.connect(analyser);
+    source.connect(gain);
+    gain.connect(analyser);
     analyser.connect(destination);
 
     const recorder = new MediaRecorder(destination.stream);
@@ -41,6 +47,7 @@ export async function createRecordingSession(deviceId: string, echoCancellation:
     return {
       analyser,
       start: () => recorder.start(250),
+      setInputGain: (value) => gain.gain.setTargetAtTime(clampInputGain(value), context.currentTime, 0.015),
       stop: () => new Promise((resolve, reject) => {
         if (recorder.state === 'inactive') {
           resolve(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));

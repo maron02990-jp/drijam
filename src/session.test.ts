@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advancePosition, amplitudeToDb, changeBpm, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, renameTake, takeName, togglePlaying, volumeToDb, type TrackMix } from './session';
+import { advancePosition, amplitudeToDb, beatDurationSeconds, changeBpm, chordFrequencies, clampInputGain, getProgression, INITIAL_BPM, isTrackAudible, MAX_BPM, MIN_BPM, playbackPathGain, positionAtBeat, renameTake, takeName, togglePlaying, trackGain, volumeToDb, type TrackMix } from './session';
 
 describe('practice session state', () => {
   it('starts at 120 BPM and changes by the requested amount', () => {
@@ -24,6 +24,9 @@ describe('practice session state', () => {
     expect(advancePosition({ bar: 1, beat: 1 })).toEqual({ bar: 1, beat: 2 });
     expect(advancePosition({ bar: 2, beat: 4 })).toEqual({ bar: 3, beat: 1 });
     expect(advancePosition({ bar: 4, beat: 4 })).toEqual({ bar: 1, beat: 1 });
+    expect(beatDurationSeconds(120)).toBe(0.5);
+    expect(positionAtBeat(15)).toEqual({ bar: 4, beat: 4 });
+    expect(positionAtBeat(16)).toEqual({ bar: 1, beat: 1 });
   });
 
   it('transposes chord names and Roman numeral degrees with the selected key', () => {
@@ -50,6 +53,31 @@ describe('practice session state', () => {
     expect(volumeToDb(0)).toBe(Number.NEGATIVE_INFINITY);
     expect(amplitudeToDb(0)).toBe(-60);
     expect(amplitudeToDb(1)).toBe(0);
+    expect(trackGain('bgm', tracks)).toBe(0.5);
+    expect(trackGain('yourplay', tracks)).toBe(0);
+    expect(playbackPathGain('take:a', 'yourplay', {
+      ...tracks,
+      yourplay: { ...tracks.yourplay, volume: 0.8 },
+      'take:a': { volume: 0.5, mute: false, solo: true },
+    })).toBe(0.4);
+    expect(playbackPathGain('take:a', 'yourplay', {
+      ...tracks,
+      yourplay: { ...tracks.yourplay, mute: true },
+      'take:a': { volume: 0.5, mute: false, solo: true },
+    })).toBe(0);
+    expect(playbackPathGain('take:a', 'yourplay', tracks)).toBe(0);
+  });
+
+  it('converts supported seventh chords into four note frequencies', () => {
+    chordFrequencies('Cmaj7').forEach((frequency, index) => {
+      expect(frequency).toBeCloseTo([130.81, 164.81, 196, 246.94][index], 1);
+    });
+    expect(chordFrequencies('Am7')).toHaveLength(4);
+    expect(chordFrequencies('G7')).toHaveLength(4);
+    expect(chordFrequencies('not-a-chord')).toEqual([]);
+    expect(clampInputGain(-1)).toBe(0);
+    expect(clampInputGain(0.75)).toBe(0.75);
+    expect(clampInputGain(3)).toBe(2);
   });
 
   it('numbers takes and renames a take without accepting a blank name', () => {

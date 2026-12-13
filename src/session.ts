@@ -57,6 +57,43 @@ export function isTrackAudible(trackId: string, tracks: Record<string, TrackMix>
   return !hasSolo || track.solo;
 }
 
+export function trackGain(trackId: string, tracks: Record<string, TrackMix>): number {
+  const track = tracks[trackId];
+  return track && isTrackAudible(trackId, tracks) ? Math.max(0, Math.min(1, track.volume)) : 0;
+}
+
+export function playbackPathGain(trackId: string, parentId: string, tracks: Record<string, TrackMix>): number {
+  const track = tracks[trackId];
+  const parent = tracks[parentId];
+  if (!track || !parent || track.mute || parent.mute) return 0;
+  const hasSolo = Object.values(tracks).some(({ solo }) => solo);
+  if (hasSolo && !track.solo && !parent.solo) return 0;
+  return Math.max(0, Math.min(1, track.volume)) * Math.max(0, Math.min(1, parent.volume));
+}
+
+export function beatDurationSeconds(bpm: number): number {
+  return 60 / Math.max(MIN_BPM, Math.min(MAX_BPM, bpm));
+}
+
+export function clampInputGain(value: number): number {
+  return Math.max(0, Math.min(2, value));
+}
+
+export function positionAtBeat(beatIndex: number): Position {
+  const beatsPerLoop = BARS_PER_LOOP * BEATS_PER_BAR;
+  const beat = Math.max(0, Math.floor(beatIndex)) % beatsPerLoop;
+  return { bar: Math.floor(beat / BEATS_PER_BAR) + 1, beat: beat % BEATS_PER_BAR + 1 };
+}
+
+export function chordFrequencies(chord: string): number[] {
+  const match = /^([A-G](?:#|b)?)(maj7|m7|7)$/.exec(chord);
+  if (!match) return [];
+  const root = ROOT_SEMITONES[match[1]];
+  if (root === undefined) return [];
+  const intervals = match[2] === 'maj7' ? [0, 4, 7, 11] : match[2] === 'm7' ? [0, 3, 7, 10] : [0, 4, 7, 10];
+  return intervals.map((interval) => 440 * 2 ** ((48 + root + interval - 69) / 12));
+}
+
 export function volumeToDb(volume: number): number {
   return volume <= 0 ? Number.NEGATIVE_INFINITY : Math.round(20 * Math.log10(Math.min(volume, 1)));
 }
